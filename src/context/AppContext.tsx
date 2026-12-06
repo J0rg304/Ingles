@@ -80,7 +80,7 @@ const INITIAL_TUTOR_MESSAGE: TutorMessage = {
   role: "assistant",
   content:
     "¡Hola! Soy tu **Profe FluentAI**. Puedes preguntarme cualquier duda de gramática, vocabulario, pronunciación o frases de tus lecciones en español o inglés.",
-  timestamp: new Date().toISOString(),
+  timestamp: "2026-01-01T00:00:00.000Z",
 };
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -104,24 +104,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    const loaded = loadProfile();
-    setProfile(loaded);
+    try {
+      const loaded = loadProfile();
+      setProfile(loaded);
 
-    const savedChat = loadTutorHistory();
-    if (savedChat.length > 0) {
-      setTutorMessages(savedChat);
+      const savedChat = loadTutorHistory();
+      if (savedChat.length > 0) {
+        setTutorMessages(savedChat);
+      }
+
+      const savedTheme = loadTheme();
+      const prefersDark =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+      const resolvedTheme: ThemeMode =
+        savedTheme || (prefersDark ? "dark" : "light");
+      setTheme(resolvedTheme);
+      document.documentElement.classList.toggle(
+        "dark",
+        resolvedTheme === "dark"
+      );
+    } catch {
+      // Fallback cleanly to default state if storage/matchMedia is restricted
+    } finally {
+      setIsHydrated(true);
     }
-
-    const savedTheme = loadTheme();
-    const prefersDark =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-    const resolvedTheme: ThemeMode =
-      savedTheme || (prefersDark ? "dark" : "light");
-    setTheme(resolvedTheme);
-    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
-
-    setIsHydrated(true);
 
     fetch("/api/status")
       .then((res) => res.json())

@@ -198,9 +198,30 @@ export function loadProfile(): UserProfile {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    const defaults = createDefaultProfile();
+    const validLevel = CEFR_ORDER.includes(parsed.level as CEFRLevel)
+      ? (parsed.level as CEFRLevel)
+      : defaults.level;
     const merged: UserProfile = {
-      ...createDefaultProfile(),
+      ...defaults,
       ...parsed,
+      level: validLevel,
+      xp: typeof parsed.xp === "number" && Number.isFinite(parsed.xp) ? parsed.xp : defaults.xp,
+      streak:
+        typeof parsed.streak === "number" && Number.isFinite(parsed.streak)
+          ? parsed.streak
+          : defaults.streak,
+      dailyCompleted:
+        typeof parsed.dailyCompleted === "number" &&
+        Number.isFinite(parsed.dailyCompleted)
+          ? parsed.dailyCompleted
+          : defaults.dailyCompleted,
+      dailyGoal:
+        typeof parsed.dailyGoal === "number" &&
+        Number.isFinite(parsed.dailyGoal) &&
+        parsed.dailyGoal > 0
+          ? parsed.dailyGoal
+          : defaults.dailyGoal,
       savedVocabulary: Array.isArray(parsed.savedVocabulary)
         ? parsed.savedVocabulary
         : [],

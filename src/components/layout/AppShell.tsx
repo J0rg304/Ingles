@@ -34,24 +34,16 @@ const NAV_ITEMS = [
   { href: "/roleplay", label: "Roleplay", icon: MessageSquare },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const {
-    profile,
-    isHydrated,
-    theme,
-    toggleTheme,
-    soundEnabled,
-    toggleSound,
-    setSettingsOpen,
-  } = useApp();
-
-  const showFullNav = isHydrated && profile.hasCompletedPlacement;
-  const levelInfo = CEFR_INFO[profile.level];
-
-  const ThemeToggleButton = () => (
+function ThemeToggleButton({
+  theme,
+  onToggle,
+}: {
+  theme: "light" | "dark";
+  onToggle: () => void;
+}) {
+  return (
     <button
-      onClick={toggleTheme}
+      onClick={onToggle}
       aria-label={
         theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"
       }
@@ -65,6 +57,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
     </button>
   );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const {
+    profile,
+    isHydrated,
+    theme,
+    toggleTheme,
+    soundEnabled,
+    toggleSound,
+    setSettingsOpen,
+  } = useApp();
+
+  const showFullNav = isHydrated && profile.hasCompletedPlacement;
+  const levelInfo = CEFR_INFO[profile.level] || CEFR_INFO.A1;
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
@@ -92,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
 
               <div className="flex items-center gap-2">
-                <ThemeToggleButton />
+                <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
                 <button
                   onClick={() => setSettingsOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
@@ -249,7 +257,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </button>
 
-                <ThemeToggleButton />
+                <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
 
                 <button
                   onClick={() => setSettingsOpen(true)}
