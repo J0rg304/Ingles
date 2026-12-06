@@ -1,0 +1,412 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { useRouter } from "next/navigation";
+import {
+  CEFR_INFO,
+  CEFR_ORDER,
+  clearTutorHistory,
+  createDefaultProfile,
+  loadProfile,
+  loadTheme,
+  loadTutorHistory,
+  resetProfile,
+  saveProfile,
+  saveTheme,
+  saveTutorHistory,
+  updateStreakOnStudy,
+} from "@/lib/storage";
+import {
+  ActivityLog,
+  CEFRLevel,
+  PlacementResult,
+  SavedWord,
+  ThemeMode,
+  TutorMessage,
+  UserProfile,
+} from "@/types";
+
+interface AppContextValue {
+  profile: UserProfile;
+  isHydrated: boolean;
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  soundEnabled: boolean;
+  toggleSound: () => void;
+  aiConfigured: boolean;
+  aiModel: string;
+  runtimeDemoNotice: string | null;
+  setRuntimeDemoNotice: (notice: string | null) => void;
+  tutorOpen: boolean;
+  setTutorOpen: (open: boolean) => void;
+  tutorMessages: TutorMessage[];
+  tutorPrefill: string | null;
+  clearTutorPrefill: () => void;
+  activeLessonContext: string | null;
+  setActiveLessonContext: (ctx: string | null) => void;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  completePlacement: (result: PlacementResult) => void;
+  setManualLevel: (level: CEFRLevel) => void;
+  retakePlacementTest: () => void;
+  resetAllProgress: () => void;
+  recordActivity: (params: {
+    module: ActivityLog["module"];
+    title: string;
+    score?: number;
+    xpEarned: number;
+  }) => void;
+  toggleSaveWord: (
+    word: Omit<SavedWord, "id" | "savedAt" | "mastered">
+  ) => boolean;
+  isWordSaved: (wordText: string) => boolean;
+  toggleMasteredWord: (id: string) => void;
+  removeSavedWord: (id: string) => void;
+  openTutorWithPrompt: (prompt: string, context?: string) => void;
+  addTutorMessage: (msg: TutorMessage) => void;
+  clearTutorChat: () => void;
+}
+
+const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+const INITIAL_TUTOR_MESSAGE: TutorMessage = {
+  id: "tutor-welcome",
+  role: "assistant",
+  content:
+    "¡Hola! Soy tu **Profe FluentAI**. Puedes preguntarme cualquier duda de gramática, vocabulario, pronunciación o frases de tus lecciones en español o inglés.",
+  timestamp: new Date().toISOString(),
+};
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const [profile, setProfile] = useState<UserProfile>(createDefaultProfile);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>("light");
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [aiModel, setAiModel] = useState("gemini-2.5-flash");
+  const [runtimeDemoNotice, setRuntimeDemoNotice] = useState<string | null>(
+    null
+  );
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [tutorMessages, setTutorMessages] = useState<TutorMessage[]>([
+    INITIAL_TUTOR_MESSAGE,
+  ]);
+  const [tutorPrefill, setTutorPrefill] = useState<string | null>(null);
+  const [activeLessonContext, setActiveLessonContext] = useState<string | null>(
+    null
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    const loaded = loadProfile();
+    setProfile(loaded);
+
+    const savedChat = loadTutorHistory();
+    if (savedChat.length > 0) {
+      setTutorMessages(savedChat);
+    }
+
+    const savedTheme = loadTheme();
+    const prefersDark =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    const resolvedTheme: ThemeMode =
+      savedTheme || (prefersDark ? "dark" : "light");
+    setTheme(resolvedTheme);
+    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+
+    setIsHydrated(true);
+
+    fetch("/api/status")
+      .then((res) => res.json())
+      .then((data: { configured?: boolean; model?: string }) => {
+        setAiConfigured(Boolean(data.configured));
+        if (data.model) setAiModel(data.model);
+      })
+      .catch(() => {
+        setAiConfigured(false);
+      });
+  }, []);
+
+  const persistProfile = useCallback(
+    (updater: (prev: UserProfile) => UserProfile) => {
+      setProfile((prev) => {
+        const next = updater(prev);
+        saveProfile(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === "dark" ? "light" : "dark";
+      saveTheme(next);
+      if (typeof document !== "undefined") {
+        document.documentElement.classList.toggle("dark", next === "dark");
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    persistProfile((prev) => ({
+      ...prev,
+      soundEnabled: !(prev.soundEnabled ?? true),
+    }));
+  }, [persistProfile]);
+
+  const completePlacement = useCallback(
+    (result: PlacementResult) => {
+      persistProfile((prev) => {
+        const streakData = updateStreakOnStudy(prev);
+        const baseXp = Math.max(prev.xp, CEFR_INFO[result.level].minXp + 50);
+        const activity: ActivityLog = {
+          id: `act-${Date.now()}`,
+          module: "placement",
+          title: `Test de Nivel completado (${result.level})`,
+          score: result.overallScore,
+          xpEarned: 50,
+          level: result.level,
+          timestamp: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          level: result.level,
+          xp: baseXp,
+          streak: streakData.streak,
+          lastStudyDate: streakData.lastStudyDate,
+          dailyCompleted: streakData.dailyCompleted,
+          hasCompletedPlacement: true,
+          placementResult: result,
+          recentActivities: [activity, ...prev.recentActivities].slice(0, 20),
+        };
+      });
+    },
+    [persistProfile]
+  );
+
+  const setManualLevel = useCallback(
+    (level: CEFRLevel) => {
+      persistProfile((prev) => ({
+        ...prev,
+        level,
+        hasCompletedPlacement: true,
+        xp: Math.max(prev.xp, CEFR_INFO[level].minXp),
+      }));
+    },
+    [persistProfile]
+  );
+
+  const retakePlacementTest = useCallback(() => {
+    persistProfile((prev) => ({
+      ...prev,
+      hasCompletedPlacement: false,
+    }));
+    setSettingsOpen(false);
+    router.push("/");
+  }, [persistProfile, router]);
+
+  const resetAllProgress = useCallback(() => {
+    const fresh = resetProfile();
+    setProfile(fresh);
+    clearTutorHistory();
+    setTutorMessages([INITIAL_TUTOR_MESSAGE]);
+    setSettingsOpen(false);
+    router.push("/");
+  }, [router]);
+
+  const recordActivity = useCallback(
+    (params: {
+      module: ActivityLog["module"];
+      title: string;
+      score?: number;
+      xpEarned: number;
+    }) => {
+      persistProfile((prev) => {
+        const streakData = updateStreakOnStudy(prev);
+        const newXp = prev.xp + params.xpEarned;
+
+        let nextLevel = prev.level;
+        const currentIdx = CEFR_ORDER.indexOf(prev.level);
+        if (currentIdx !== -1 && currentIdx < CEFR_ORDER.length - 1) {
+          const candidate = CEFR_ORDER[currentIdx + 1];
+          if (newXp >= CEFR_INFO[candidate].minXp) {
+            nextLevel = candidate;
+          }
+        }
+
+        const activity: ActivityLog = {
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          module: params.module,
+          title: params.title,
+          score: params.score,
+          xpEarned: params.xpEarned,
+          level: prev.level,
+          timestamp: new Date().toISOString(),
+        };
+
+        return {
+          ...prev,
+          level: nextLevel,
+          xp: newXp,
+          streak: streakData.streak,
+          lastStudyDate: streakData.lastStudyDate,
+          dailyCompleted: streakData.dailyCompleted,
+          recentActivities: [activity, ...prev.recentActivities].slice(0, 25),
+        };
+      });
+    },
+    [persistProfile]
+  );
+
+  const isWordSaved = useCallback(
+    (wordText: string) => {
+      const normalized = wordText.trim().toLowerCase();
+      return profile.savedVocabulary.some(
+        (w) => w.word.trim().toLowerCase() === normalized
+      );
+    },
+    [profile.savedVocabulary]
+  );
+
+  const toggleSaveWord = useCallback(
+    (word: Omit<SavedWord, "id" | "savedAt" | "mastered">): boolean => {
+      let nowSaved = false;
+      persistProfile((prev) => {
+        const normalized = word.word.trim().toLowerCase();
+        const exists = prev.savedVocabulary.find(
+          (w) => w.word.trim().toLowerCase() === normalized
+        );
+        if (exists) {
+          nowSaved = false;
+          return {
+            ...prev,
+            savedVocabulary: prev.savedVocabulary.filter(
+              (w) => w.id !== exists.id
+            ),
+          };
+        }
+
+        nowSaved = true;
+        const entry: SavedWord = {
+          ...word,
+          id: `word-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          mastered: false,
+          savedAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          savedVocabulary: [entry, ...prev.savedVocabulary],
+        };
+      });
+      return nowSaved;
+    },
+    [persistProfile]
+  );
+
+  const toggleMasteredWord = useCallback(
+    (id: string) => {
+      persistProfile((prev) => ({
+        ...prev,
+        savedVocabulary: prev.savedVocabulary.map((w) =>
+          w.id === id ? { ...w, mastered: !w.mastered } : w
+        ),
+      }));
+    },
+    [persistProfile]
+  );
+
+  const removeSavedWord = useCallback(
+    (id: string) => {
+      persistProfile((prev) => ({
+        ...prev,
+        savedVocabulary: prev.savedVocabulary.filter((w) => w.id !== id),
+      }));
+    },
+    [persistProfile]
+  );
+
+  const openTutorWithPrompt = useCallback(
+    (prompt: string, context?: string) => {
+      if (context !== undefined) {
+        setActiveLessonContext(context);
+      }
+      setTutorPrefill(prompt);
+      setTutorOpen(true);
+    },
+    []
+  );
+
+  const clearTutorPrefill = useCallback(() => {
+    setTutorPrefill(null);
+  }, []);
+
+  const addTutorMessage = useCallback((msg: TutorMessage) => {
+    setTutorMessages((prev) => {
+      const next = [...prev, msg];
+      saveTutorHistory(next);
+      return next;
+    });
+  }, []);
+
+  const clearTutorChat = useCallback(() => {
+    clearTutorHistory();
+    setTutorMessages([INITIAL_TUTOR_MESSAGE]);
+  }, []);
+
+  return (
+    <AppContext.Provider
+      value={{
+        profile,
+        isHydrated,
+        theme,
+        toggleTheme,
+        soundEnabled: profile.soundEnabled ?? true,
+        toggleSound,
+        aiConfigured,
+        aiModel,
+        runtimeDemoNotice,
+        setRuntimeDemoNotice,
+        tutorOpen,
+        setTutorOpen,
+        tutorMessages,
+        tutorPrefill,
+        clearTutorPrefill,
+        activeLessonContext,
+        setActiveLessonContext,
+        settingsOpen,
+        setSettingsOpen,
+        completePlacement,
+        setManualLevel,
+        retakePlacementTest,
+        resetAllProgress,
+        recordActivity,
+        toggleSaveWord,
+        isWordSaved,
+        toggleMasteredWord,
+        removeSavedWord,
+        openTutorWithPrompt,
+        addTutorMessage,
+        clearTutorChat,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error("useApp must be used within AppProvider");
+  }
+  return ctx;
+}
