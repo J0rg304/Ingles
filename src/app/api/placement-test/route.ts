@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructuredJSON, isAIConfigured } from "@/lib/ai";
+import { generateStructuredJSON, resolveApiKey } from "@/lib/ai";
 import { computeDeterministicPlacement } from "@/lib/fallback-data";
 import { buildPlacementEvaluationPrompt } from "@/lib/prompts";
 import { CEFRLevel, PlacementAnswerRecord, PlacementResult } from "@/types";
@@ -14,8 +14,9 @@ export async function POST(req: NextRequest) {
 
     const answers = Array.isArray(body?.answers) ? body.answers : [];
     const baseline = computeDeterministicPlacement(answers);
+    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
 
-    if (!isAIConfigured()) {
+    if (!resolveApiKey(userKey)) {
       return NextResponse.json({
         result: baseline,
         demoMode: true,
@@ -25,7 +26,8 @@ export async function POST(req: NextRequest) {
     const prompt = buildPlacementEvaluationPrompt(answers, baseline);
     const aiResp = await generateStructuredJSON<Partial<PlacementResult>>(
       "You are an expert CEFR English assessment AI. Output valid JSON only.",
-      prompt
+      prompt,
+      userKey
     );
 
     if (!aiResp.data) {

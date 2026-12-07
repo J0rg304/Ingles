@@ -20,6 +20,7 @@ import {
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
+import { evaluateWritingClient, generateLessonClient } from "@/lib/client-api";
 import { playLevelComplete } from "@/lib/sound";
 import { speakText } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
@@ -61,27 +62,21 @@ export function WritingModule() {
       setDraft("");
       setErrorMsg(null);
       try {
-        const res = await fetch("/api/generate-lesson", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "writing",
-            level: profile.level,
-            topic: selectedTopic,
-          }),
+        const data = await generateLessonClient({
+          type: "writing",
+          level: profile.level,
+          topic: selectedTopic,
         });
-        const data = (await res.json()) as {
-          lesson?: WritingLesson;
-          notice?: string;
-        };
         if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson) {
+        if (data.lesson && "promptEn" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(
             `Writing (${data.lesson.level}): "${data.lesson.title}". Prompt: ${data.lesson.promptEn}`
           );
         }
+      } catch {
+        setErrorMsg("No se pudo generar la propuesta de Writing.");
       } finally {
         setLoadingLesson(false);
       }
@@ -113,22 +108,13 @@ export function WritingModule() {
     setEvaluating(true);
 
     try {
-      const res = await fetch("/api/evaluate-writing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          level: profile.level,
-          topic: lesson.topic,
-          promptEn: lesson.promptEn,
-          targetKeywords: lesson.targetKeywords,
-          text: draft,
-        }),
+      const data = await evaluateWritingClient({
+        level: profile.level,
+        topic: lesson.topic,
+        promptEn: lesson.promptEn,
+        targetKeywords: lesson.targetKeywords,
+        text: draft,
       });
-      const data = (await res.json()) as {
-        evaluation?: WritingEvaluation;
-        notice?: string;
-        error?: string;
-      };
       if (data.notice) setRuntimeDemoNotice(data.notice);
       if (data.error || !data.evaluation) {
         setErrorMsg(data.error || "No se pudo evaluar el texto.");

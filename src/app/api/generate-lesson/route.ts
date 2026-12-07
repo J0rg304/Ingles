@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructuredJSON, isAIConfigured } from "@/lib/ai";
+import { generateStructuredJSON, resolveApiKey } from "@/lib/ai";
 import {
   getFallbackCustomRoleplay,
   getFallbackListening,
@@ -50,8 +50,11 @@ export async function POST(req: NextRequest) {
     const format: "dialogue" | "monologue" =
       body?.format === "monologue" ? "monologue" : "dialogue";
 
+    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
+    const hasKey = Boolean(resolveApiKey(userKey));
+
     if (type === "reading") {
-      if (!isAIConfigured()) {
+      if (!hasKey) {
         return NextResponse.json({
           lesson: getFallbackReading(level, resolvedTopic),
           demoMode: true,
@@ -60,7 +63,8 @@ export async function POST(req: NextRequest) {
 
       const aiResp = await generateStructuredJSON<ReadingLesson>(
         "You are FluentAI, an expert English teacher generating structured JSON lessons.",
-        buildReadingPrompt(level, resolvedTopic)
+        buildReadingPrompt(level, resolvedTopic),
+        userKey
       );
 
       if (
@@ -94,7 +98,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "listening") {
-      if (!isAIConfigured()) {
+      if (!hasKey) {
         return NextResponse.json({
           lesson: getFallbackListening(level, resolvedTopic, format),
           demoMode: true,
@@ -103,7 +107,8 @@ export async function POST(req: NextRequest) {
 
       const aiResp = await generateStructuredJSON<ListeningLesson>(
         "You are FluentAI, an expert English listening coach generating structured JSON lessons.",
-        buildListeningPrompt(level, resolvedTopic, format)
+        buildListeningPrompt(level, resolvedTopic, format),
+        userKey
       );
 
       if (
@@ -134,7 +139,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "writing") {
-      if (!isAIConfigured()) {
+      if (!hasKey) {
         return NextResponse.json({
           lesson: getFallbackWriting(level, resolvedTopic),
           demoMode: true,
@@ -143,7 +148,8 @@ export async function POST(req: NextRequest) {
 
       const aiResp = await generateStructuredJSON<WritingLesson>(
         "You are FluentAI, an expert English writing instructor generating structured JSON tasks.",
-        buildWritingPrompt(level, resolvedTopic)
+        buildWritingPrompt(level, resolvedTopic),
+        userKey
       );
 
       if (!aiResp.data || !aiResp.data.promptEn || !aiResp.data.title) {
@@ -171,7 +177,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "roleplay-setup") {
-      if (!isAIConfigured()) {
+      if (!hasKey) {
         return NextResponse.json({
           lesson: getFallbackCustomRoleplay(level, resolvedTopic),
           demoMode: true,
@@ -182,7 +188,8 @@ export async function POST(req: NextRequest) {
         Omit<CustomRoleplayConfig, "id" | "isCustom" | "topic">
       >(
         "You are FluentAI, creating interactive English roleplay setups in valid JSON.",
-        buildRoleplaySetupPrompt(level, resolvedTopic)
+        buildRoleplaySetupPrompt(level, resolvedTopic),
+        userKey
       );
 
       if (!aiResp.data || !aiResp.data.openingLine || !aiResp.data.personaName) {
@@ -221,7 +228,7 @@ export async function POST(req: NextRequest) {
     }
 
     // vocabulary
-    if (!isAIConfigured()) {
+    if (!hasKey) {
       return NextResponse.json({
         lesson: getFallbackVocabulary(level, resolvedTopic),
         demoMode: true,
@@ -230,7 +237,8 @@ export async function POST(req: NextRequest) {
 
     const aiResp = await generateStructuredJSON<VocabularyLesson>(
       "You are FluentAI, an expert English vocabulary & grammar coach generating structured JSON lessons.",
-      buildVocabularyPrompt(level, resolvedTopic)
+      buildVocabularyPrompt(level, resolvedTopic),
+      userKey
     );
 
     if (

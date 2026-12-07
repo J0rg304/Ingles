@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { sendChatClient } from "@/lib/client-api";
 import { TutorMessage } from "@/types";
 
 const QUICK_STARTERS = [
@@ -101,23 +102,13 @@ export function TutorChatDrawer() {
     setSending(true);
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "tutor",
-          level: profile.level,
-          message: text,
-          history: tutorMessages,
-          pageContext: activeLessonContext || undefined,
-        }),
+      const data = await sendChatClient({
+        mode: "tutor",
+        level: profile.level,
+        message: text,
+        history: tutorMessages,
+        pageContext: activeLessonContext || undefined,
       });
-
-      const data = (await res.json()) as {
-        reply?: string;
-        notice?: string;
-        error?: string;
-      };
 
       if (data.notice) setRuntimeDemoNotice(data.notice);
 
@@ -149,11 +140,12 @@ export function TutorChatDrawer() {
       {!tutorOpen && (
         <button
           onClick={() => setTutorOpen(true)}
-          className="fixed bottom-20 right-4 z-40 flex items-center gap-2.5 rounded-full bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/30 transition hover:-translate-y-0.5 hover:bg-indigo-700 md:bottom-6 md:right-6"
+          className="fixed bottom-20 right-4 z-40 flex items-center gap-2 rounded-full bg-indigo-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/30 transition hover:-translate-y-0.5 hover:bg-indigo-700 sm:px-4 sm:py-3 sm:text-sm md:bottom-6 md:right-6"
           aria-label="Abrir chat Pregúntale al Profe"
         >
           <MessageCircleQuestion className="h-5 w-5" />
-          <span>Pregúntale al Profe</span>
+          <span className="sm:hidden">Profe</span>
+          <span className="hidden sm:inline">Pregúntale al Profe</span>
         </button>
       )}
 

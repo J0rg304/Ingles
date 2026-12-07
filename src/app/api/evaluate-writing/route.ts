@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructuredJSON, isAIConfigured } from "@/lib/ai";
+import { generateStructuredJSON, resolveApiKey } from "@/lib/ai";
 import { evaluateDemoWriting } from "@/lib/fallback-data";
 import { buildWritingEvaluationPrompt } from "@/lib/prompts";
 import { CEFRLevel, WritingEvaluation } from "@/types";
@@ -33,7 +33,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!isAIConfigured()) {
+    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
+    if (!resolveApiKey(userKey)) {
       return NextResponse.json({
         evaluation: evaluateDemoWriting(level, topic, targetKeywords, text),
         demoMode: true,
@@ -42,7 +43,8 @@ export async function POST(req: NextRequest) {
 
     const aiResp = await generateStructuredJSON<WritingEvaluation>(
       "You are FluentAI's expert CEFR English Writing Examiner. Output valid JSON only.",
-      buildWritingEvaluationPrompt(level, topic, promptEn, targetKeywords, text)
+      buildWritingEvaluationPrompt(level, topic, promptEn, targetKeywords, text),
+      userKey
     );
 
     if (

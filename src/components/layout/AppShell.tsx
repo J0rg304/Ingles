@@ -69,6 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     soundEnabled,
     toggleSound,
     setSettingsOpen,
+    toast,
   } = useApp();
 
   const showFullNav = isHydrated && profile.hasCompletedPlacement;
@@ -304,6 +305,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <TutorChatDrawer />
       <SettingsModal />
+
+      {toast && (
+        <div
+          key={toast.id}
+          className={`fixed left-1/2 top-16 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition-all ${
+            toast.tone === "xp"
+              ? "border-indigo-300 bg-indigo-600 text-white shadow-indigo-600/25"
+              : toast.tone === "success"
+                ? "border-emerald-300 bg-emerald-600 text-white shadow-emerald-600/25"
+                : "border-slate-200 bg-white/95 text-slate-800 dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-100"
+          }`}
+        >
+          <Zap className="h-3.5 w-3.5 shrink-0" />
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }

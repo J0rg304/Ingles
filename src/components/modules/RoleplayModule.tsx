@@ -21,6 +21,7 @@ import {
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
+import { generateLessonClient, sendChatClient } from "@/lib/client-api";
 import {
   ROLEPLAY_SCENARIOS,
   RoleplayScenarioConfig,
@@ -34,7 +35,6 @@ import {
   CustomRoleplayConfig,
   RoleplayMessage,
   RoleplayScenarioId,
-  TeacherFeedback,
 } from "@/types";
 
 const SCENARIO_ICONS: Record<RoleplayScenarioId, React.ElementType> = {
@@ -119,21 +119,13 @@ export function RoleplayModule() {
     setCustomTopicInput(topic);
     setSettingUpCustom(true);
     try {
-      const res = await fetch("/api/generate-lesson", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "roleplay-setup",
-          level: profile.level,
-          topic,
-        }),
+      const data = await generateLessonClient({
+        type: "roleplay-setup",
+        level: profile.level,
+        topic,
       });
-      const data = (await res.json()) as {
-        lesson?: CustomRoleplayConfig;
-        notice?: string;
-      };
       if (data.notice) setRuntimeDemoNotice(data.notice);
-      if (data.lesson) {
+      if (data.lesson && "openingLine" in data.lesson) {
         setSelectedScenarioId(null);
         setCustomScenario(data.lesson);
         setMessages([
@@ -217,31 +209,21 @@ export function RoleplayModule() {
     setSending(true);
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "roleplay",
-          level: profile.level,
-          scenario: selectedScenarioId || "custom",
-          customScenario: customScenario
-            ? {
-                titleEs: customScenario.titleEs,
-                personaName: customScenario.personaName,
-                personaRoleEs: customScenario.personaRoleEs,
-                topic: customScenario.topic,
-              }
-            : undefined,
-          message: text,
-          history: messages,
-        }),
+      const data = await sendChatClient({
+        mode: "roleplay",
+        level: profile.level,
+        scenario: selectedScenarioId || "custom",
+        customScenario: customScenario
+          ? {
+              titleEs: customScenario.titleEs,
+              personaName: customScenario.personaName,
+              personaRoleEs: customScenario.personaRoleEs,
+              topic: customScenario.topic,
+            }
+          : undefined,
+        message: text,
+        history: messages,
       });
-
-      const data = (await res.json()) as {
-        reply?: string;
-        feedback?: TeacherFeedback;
-        notice?: string;
-      };
       if (data.notice) setRuntimeDemoNotice(data.notice);
 
       if (data.feedback?.isCorrect) {

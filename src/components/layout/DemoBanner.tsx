@@ -5,8 +5,13 @@ import { AlertTriangle, KeyRound, Sparkles } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 export function DemoBanner() {
-  const { isHydrated, aiConfigured, runtimeDemoNotice, setSettingsOpen } =
-    useApp();
+  const {
+    isHydrated,
+    aiConfigured,
+    staticMode,
+    runtimeDemoNotice,
+    setSettingsOpen,
+  } = useApp();
 
   if (!isHydrated) return null;
   if (aiConfigured && !runtimeDemoNotice) return null;
@@ -26,9 +31,15 @@ export function DemoBanner() {
             <span className="font-semibold">Modo Demo activo:</span>{" "}
             {runtimeDemoNotice ? (
               runtimeDemoNotice
+            ) : staticMode ? (
+              <>
+                pega tu clave de Gemini en{" "}
+                <strong>Configurar API Key</strong> para activar la generación
+                con IA en vivo en cualquier tema.
+              </>
             ) : (
               <>
-                añade tu{" "}
+                añade{" "}
                 <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-900 dark:bg-amber-900/70 dark:text-amber-200">
                   AI_API_KEY
                 </code>{" "}
@@ -36,7 +47,8 @@ export function DemoBanner() {
                 <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-amber-900 dark:bg-amber-900/70 dark:text-amber-200">
                   .env.local
                 </code>{" "}
-                y reinicia el servidor para generar lecciones infinitas con Gemini.
+                o pega tu clave en Ajustes para generar lecciones infinitas con
+                Gemini.
               </>
             )}
           </p>
@@ -47,7 +59,7 @@ export function DemoBanner() {
           className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 shadow-sm transition hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-slate-800"
         >
           <KeyRound className="h-3.5 w-3.5" />
-          Configurar / Ajustes
+          Configurar API Key
         </button>
       </div>
     </div>

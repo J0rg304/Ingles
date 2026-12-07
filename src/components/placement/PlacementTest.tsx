@@ -18,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { evaluatePlacementClient } from "@/lib/client-api";
 import {
   PLACEMENT_QUESTIONS,
   computeDeterministicPlacement,
@@ -155,15 +156,7 @@ export function PlacementTest() {
     if (nextAnswers.length >= TOTAL_QUESTIONS) {
       setStage("analyzing");
       try {
-        const res = await fetch("/api/placement-test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ answers: nextAnswers }),
-        });
-        const data = (await res.json()) as {
-          result?: PlacementResult;
-          notice?: string;
-        };
+        const data = await evaluatePlacementClient(nextAnswers);
         if (data.notice) setRuntimeDemoNotice(data.notice);
         setResult(data.result || computeDeterministicPlacement(nextAnswers));
       } catch {

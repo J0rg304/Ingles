@@ -5,21 +5,26 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import { fetchAIStatusClient } from "@/lib/client-api";
 import {
   CEFR_INFO,
   CEFR_ORDER,
   clearTutorHistory,
+  clearUserApiKey,
   createDefaultProfile,
   loadProfile,
   loadTheme,
   loadTutorHistory,
+  loadUserApiKey,
   resetProfile,
   saveProfile,
   saveTheme,
   saveTutorHistory,
+  saveUserApiKey,
   updateStreakOnStudy,
 } from "@/lib/storage";
 import {
@@ -32,6 +37,12 @@ import {
   UserProfile,
 } from "@/types";
 
+export interface ToastItem {
+  id: number;
+  message: string;
+  tone: "xp" | "info" | "success";
+}
+
 interface AppContextValue {
   profile: UserProfile;
   isHydrated: boolean;
@@ -41,8 +52,14 @@ interface AppContextValue {
   toggleSound: () => void;
   aiConfigured: boolean;
   aiModel: string;
+  staticMode: boolean;
+  userApiKey: string;
+  savePersonalApiKey: (key: string) => void;
+  clearPersonalApiKey: () => void;
   runtimeDemoNotice: string | null;
   setRuntimeDemoNotice: (notice: string | null) => void;
+  toast: ToastItem | null;
+  showToast: (message: string, tone?: ToastItem["tone"]) => void;
   tutorOpen: boolean;
   setTutorOpen: (open: boolean) => void;
   tutorMessages: TutorMessage[];
@@ -90,9 +107,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiModel, setAiModel] = useState("gemini-2.5-flash");
+  const [staticMode, setStaticMode] = useState(false);
+  const [userApiKey, setUserApiKey] = useState("");
   const [runtimeDemoNotice, setRuntimeDemoNotice] = useState<string | null>(
     null
   );
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorMessages, setTutorMessages] = useState<TutorMessage[]>([
     INITIAL_TUTOR_MESSAGE,
@@ -103,6 +125,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const showToast = useCallback(
+    (message: string, tone: ToastItem["tone"] = "info") => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToast({ id: Date.now(), message, tone });
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+      }, 3200);
+    },
+    []
+  );
+
   useEffect(() => {
     try {
       const loaded = loadProfile();
@@ -112,6 +145,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (savedChat.length > 0) {
         setTutorMessages(savedChat);
       }
+
+      const savedKey = loadUserApiKey();
+      if (savedKey) setUserApiKey(savedKey);
 
       const savedTheme = loadTheme();
       const prefersDark =
@@ -130,11 +166,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setIsHydrated(true);
     }
 
-    fetch("/api/status")
-      .then((res) => res.json())
-      .then((data: { configured?: boolean; model?: string }) => {
-        setAiConfigured(Boolean(data.configured));
-        if (data.model) setAiModel(data.model);
+    fetchAIStatusClient()
+      .then((status) => {
+        setAiConfigured(status.configured);
+        setAiModel(status.model);
+        setStaticMode(status.staticMode);
       })
       .catch(() => {
         setAiConfigured(false);
@@ -151,6 +187,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const savePersonalApiKey = useCallback(
+    (key: string) => {
+      const trimmed = key.trim();
+      saveUserApiKey(trimmed);
+      setUserApiKey(trimmed);
+      setRuntimeDemoNotice(null);
+      fetchAIStatusClient().then((s) => {
+        setAiConfigured(s.configured);
+        setAiModel(s.model);
+      });
+      showToast("API Key guardada en este navegador", "success");
+    },
+    [showToast]
+  );
+
+  const clearPersonalApiKey = useCallback(() => {
+    clearUserApiKey();
+    setUserApiKey("");
+    fetchAIStatusClient().then((s) => {
+      setAiConfigured(s.configured);
+    });
+    showToast("API Key personal eliminada", "info");
+  }, [showToast]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -190,14 +250,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           xp: baseXp,
           streak: streakData.streak,
           lastStudyDate: streakData.lastStudyDate,
+          studyDates: streakData.studyDates,
           dailyCompleted: streakData.dailyCompleted,
           hasCompletedPlacement: true,
           placementResult: result,
-          recentActivities: [activity, ...prev.recentActivities].slice(0, 20),
+          recentActivities: [activity, ...prev.recentActivities].slice(0, 30),
         };
       });
+      showToast(`+50 XP · Nivel ${result.level} desbloqueado`, "xp");
     },
-    [persistProfile]
+    [persistProfile, showToast]
   );
 
   const setManualLevel = useCallback(
@@ -208,8 +270,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hasCompletedPlacement: true,
         xp: Math.max(prev.xp, CEFR_INFO[level].minXp),
       }));
+      showToast(`Nivel cambiado a ${level}`, "info");
     },
-    [persistProfile]
+    [persistProfile, showToast]
   );
 
   const retakePlacementTest = useCallback(() => {
@@ -227,8 +290,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearTutorHistory();
     setTutorMessages([INITIAL_TUTOR_MESSAGE]);
     setSettingsOpen(false);
+    showToast("Progreso reiniciado", "info");
     router.push("/");
-  }, [router]);
+  }, [router, showToast]);
 
   const recordActivity = useCallback(
     (params: {
@@ -266,12 +330,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           xp: newXp,
           streak: streakData.streak,
           lastStudyDate: streakData.lastStudyDate,
+          studyDates: streakData.studyDates,
           dailyCompleted: streakData.dailyCompleted,
-          recentActivities: [activity, ...prev.recentActivities].slice(0, 25),
+          recentActivities: [activity, ...prev.recentActivities].slice(0, 30),
         };
       });
+      showToast(`+${params.xpEarned} XP · ¡Buen trabajo!`, "xp");
     },
-    [persistProfile]
+    [persistProfile, showToast]
   );
 
   const isWordSaved = useCallback(
@@ -314,9 +380,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           savedVocabulary: [entry, ...prev.savedVocabulary],
         };
       });
+      showToast(
+        nowSaved
+          ? `"${word.word}" guardada en tu Banco`
+          : `"${word.word}" retirada del Banco`,
+        nowSaved ? "success" : "info"
+      );
       return nowSaved;
     },
-    [persistProfile]
+    [persistProfile, showToast]
   );
 
   const toggleMasteredWord = useCallback(
@@ -380,8 +452,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleSound,
         aiConfigured,
         aiModel,
+        staticMode,
+        userApiKey,
+        savePersonalApiKey,
+        clearPersonalApiKey,
         runtimeDemoNotice,
         setRuntimeDemoNotice,
+        toast,
+        showToast,
         tutorOpen,
         setTutorOpen,
         tutorMessages,

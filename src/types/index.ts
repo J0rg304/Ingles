@@ -67,6 +67,7 @@ export interface UserProfile {
   xp: number;
   streak: number;
   lastStudyDate: string | null;
+  studyDates?: string[];
   dailyCompleted: number;
   dailyGoal: number;
   soundEnabled?: boolean;

@@ -3,6 +3,7 @@ import { CEFRLevel, SavedWord, ThemeMode, TutorMessage, UserProfile } from "@/ty
 const PROFILE_STORAGE_KEY = "fluentai_profile_v1";
 const TUTOR_STORAGE_KEY = "fluentai_tutor_chat_v1";
 export const THEME_STORAGE_KEY = "fluentai_theme_v1";
+export const USER_API_KEY_STORAGE = "fluentai_user_api_key_v1";
 
 export const CEFR_ORDER: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
 
@@ -93,6 +94,7 @@ export function createDefaultProfile(): UserProfile {
     xp: 0,
     streak: 0,
     lastStudyDate: null,
+    studyDates: [],
     dailyCompleted: 0,
     dailyGoal: 3,
     soundEnabled: true,
@@ -144,13 +146,20 @@ export function updateStreakOnStudy(profile: UserProfile): {
   streak: number;
   lastStudyDate: string;
   dailyCompleted: number;
+  studyDates: string[];
 } {
   const today = getLocalDateString();
+  const prevDates = Array.isArray(profile.studyDates) ? profile.studyDates : [];
+  const nextStudyDates = prevDates.includes(today)
+    ? prevDates.slice(-60)
+    : [...prevDates, today].slice(-60);
+
   if (!profile.lastStudyDate) {
     return {
       streak: 1,
       lastStudyDate: today,
       dailyCompleted: 1,
+      studyDates: nextStudyDates,
     };
   }
 
@@ -159,6 +168,7 @@ export function updateStreakOnStudy(profile: UserProfile): {
       streak: Math.max(1, profile.streak),
       lastStudyDate: today,
       dailyCompleted: profile.dailyCompleted + 1,
+      studyDates: nextStudyDates,
     };
   }
 
@@ -172,6 +182,7 @@ export function updateStreakOnStudy(profile: UserProfile): {
     streak: diffDays === 1 ? profile.streak + 1 : 1,
     lastStudyDate: today,
     dailyCompleted: 1,
+    studyDates: nextStudyDates,
   };
 }
 
@@ -228,6 +239,7 @@ export function loadProfile(): UserProfile {
       recentActivities: Array.isArray(parsed.recentActivities)
         ? parsed.recentActivities
         : [],
+      studyDates: Array.isArray(parsed.studyDates) ? parsed.studyDates : [],
     };
     return normalizeDailyProfile(merged);
   } catch {
@@ -295,6 +307,33 @@ export function saveTheme(theme: ThemeMode): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadUserApiKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (window.localStorage.getItem(USER_API_KEY_STORAGE) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function saveUserApiKey(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(USER_API_KEY_STORAGE, key.trim());
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearUserApiKey(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(USER_API_KEY_STORAGE);
   } catch {
     // Ignore
   }

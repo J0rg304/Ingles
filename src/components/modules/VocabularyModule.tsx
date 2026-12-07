@@ -23,6 +23,7 @@ import {
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
+import { generateLessonClient } from "@/lib/client-api";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import { speakText } from "@/lib/speech";
 import {
@@ -101,21 +102,13 @@ export function VocabularyModule() {
       setFillXpAwarded(false);
 
       try {
-        const res = await fetch("/api/generate-lesson", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "vocabulary",
-            level: profile.level,
-            topic: selectedTopic,
-          }),
+        const data = await generateLessonClient({
+          type: "vocabulary",
+          level: profile.level,
+          topic: selectedTopic,
         });
-        const data = (await res.json()) as {
-          lesson?: VocabularyLesson;
-          notice?: string;
-        };
         if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson) {
+        if (data.lesson && "flashcards" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(

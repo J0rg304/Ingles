@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   generateStructuredJSON,
   generateTextResponse,
-  isAIConfigured,
+  resolveApiKey,
 } from "@/lib/ai";
 import {
   generateDemoRoleplayTurn,
@@ -49,6 +49,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
+    const hasKey = Boolean(resolveApiKey(userKey));
+
     if (mode === "roleplay") {
       const scenario = body?.scenario || "job-interview";
       const customScenario = body?.customScenario;
@@ -56,7 +59,7 @@ export async function POST(req: NextRequest) {
         ? (body.history as RoleplayMessage[])
         : [];
 
-      if (!isAIConfigured()) {
+      if (!hasKey) {
         const demo = generateDemoRoleplayTurn(
           scenario,
           level,
@@ -76,7 +79,8 @@ export async function POST(req: NextRequest) {
         feedback: TeacherFeedback;
       }>(
         "You are FluentAI's bilingual Roleplay Partner & English Teacher. Output valid JSON only.",
-        buildRoleplayPrompt(scenario, level, history, message, customScenario)
+        buildRoleplayPrompt(scenario, level, history, message, customScenario),
+        userKey
       );
 
       if (!aiResp.data || !aiResp.data.reply || !aiResp.data.feedback) {
@@ -103,7 +107,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Tutor mode ("Pregúntale al Profe")
-    if (!isAIConfigured()) {
+    if (!hasKey) {
       return NextResponse.json({
         reply: generateDemoTutorResponse(message, level, body?.pageContext),
         demoMode: true,
@@ -120,7 +124,8 @@ export async function POST(req: NextRequest) {
     const aiResp = await generateTextResponse(
       buildTutorPrompt(level, body?.pageContext),
       tutorHistory,
-      message
+      message,
+      userKey
     );
 
     if (!aiResp.text) {

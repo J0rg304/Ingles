@@ -8,6 +8,7 @@ import {
   EyeOff,
   Headphones,
   Loader2,
+  MessageCircleQuestion,
   Pause,
   Play,
   RefreshCw,
@@ -19,6 +20,7 @@ import {
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
+import { generateLessonClient } from "@/lib/client-api";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import {
   AccentType,
@@ -38,6 +40,7 @@ export function ListeningModule() {
     isHydrated,
     soundEnabled,
     recordActivity,
+    openTutorWithPrompt,
     setActiveLessonContext,
     setRuntimeDemoNotice,
   } = useApp();
@@ -46,6 +49,7 @@ export function ListeningModule() {
   const [format, setFormat] = useState<"dialogue" | "monologue">("dialogue");
   const [lesson, setLesson] = useState<ListeningLesson | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [accent, setAccent] = useState<AccentType>("en-US");
   const [rate, setRate] = useState<SpeedRate>(1.0);
@@ -79,33 +83,30 @@ export function ListeningModule() {
     async (selectedTopic: string, selectedFormat: "dialogue" | "monologue") => {
       stopAudio();
       setLoading(true);
+      setErrorMsg(null);
       setCurrentLineIdx(0);
       setAnswers({});
       setCompletedSaved(false);
       setShowTranscript(false);
       try {
-        const res = await fetch("/api/generate-lesson", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "listening",
-            level: profile.level,
-            topic: selectedTopic,
-            format: selectedFormat,
-          }),
+        const data = await generateLessonClient({
+          type: "listening",
+          level: profile.level,
+          topic: selectedTopic,
+          format: selectedFormat,
         });
-        const data = (await res.json()) as {
-          lesson?: ListeningLesson;
-          notice?: string;
-        };
         if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson) {
+        if (data.lesson && "lines" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(
             `Listening (${data.lesson.level}): "${data.lesson.title}". Contexto: ${data.lesson.contextEs}`
           );
+        } else {
+          setErrorMsg("No se pudo generar el audio.");
         }
+      } catch {
+        setErrorMsg("Error de conexión al generar el audio.");
       } finally {
         setLoading(false);
       }
@@ -306,6 +307,21 @@ export function ListeningModule() {
         </div>
       )}
 
+      {errorMsg && !loading && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+          <span className="flex items-center gap-2 font-semibold">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button
+            onClick={() => loadLesson(topic, format)}
+            className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {loading && (
         <LessonSkeleton
           title={`Preparando escena de audio para nivel ${profile.level}...`}
@@ -410,17 +426,17 @@ export function ListeningModule() {
                     </div>
 
                     <div className="inline-flex rounded-xl bg-white/10 p-1 text-xs font-bold">
-                      {([0.8, 1.0] as SpeedRate[]).map((spd) => (
+                      {([0.8, 1.0, 1.15] as SpeedRate[]).map((spd) => (
                         <button
                           key={spd}
                           onClick={() => handleChangeRate(spd)}
-                          className={`rounded-lg px-2.5 py-1 transition ${
+                          className={`rounded-lg px-2 py-1 transition ${
                             rate === spd
                               ? "bg-sky-400 text-slate-950"
                               : "text-slate-300 hover:text-white"
                           }`}
                         >
-                          {spd === 0.8 ? "0.8x" : "1.0x"}
+                          {spd === 1.0 ? "1.0x" : `${spd}x`}
                         </button>
                       ))}
                     </div>
@@ -428,23 +444,38 @@ export function ListeningModule() {
                 </div>
               </div>
 
-              <div className="p-5">
-                <button
-                  onClick={() => setShowTranscript((v) => !v)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  {showTranscript ? (
-                    <>
-                      <EyeOff className="h-4 w-4" />
-                      Ocultar transcripción
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-4 w-4" />
-                      Mostrar transcripción
-                    </>
-                  )}
-                </button>
+              <div className="space-y-3 p-5">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => setShowTranscript((v) => !v)}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    {showTranscript ? (
+                      <>
+                        <EyeOff className="h-4 w-4" />
+                        Ocultar transcripción
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4" />
+                        Mostrar transcripción
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() =>
+                      openTutorWithPrompt(
+                        `Explícame las expresiones clave del audio "${lesson.title}".`,
+                        `Listening (${lesson.level}): "${lesson.title}" — ${lesson.lines.map((l) => l.text).join(" ").slice(0, 350)}`
+                      )
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                  >
+                    <MessageCircleQuestion className="h-4 w-4" />
+                    Dudas al Profe
+                  </button>
+                </div>
 
                 {showTranscript && (
                   <div className="mt-4 space-y-2.5">

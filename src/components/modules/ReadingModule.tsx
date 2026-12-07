@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  AlertCircle,
   Bookmark,
   BookmarkCheck,
   BookOpen,
@@ -11,14 +12,16 @@ import {
   MessageCircleQuestion,
   RefreshCw,
   Sparkles,
+  Square,
   Volume2,
   XCircle,
 } from "lucide-react";
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
+import { generateLessonClient } from "@/lib/client-api";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
-import { speakText } from "@/lib/speech";
+import { speakText, stopAllSpeech } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
 import { ReadingLesson } from "@/types";
 
@@ -40,36 +43,37 @@ export function ReadingModule() {
   const [topic, setTopic] = useState("Tecnología");
   const [lesson, setLesson] = useState<ReadingLesson | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [speakingFull, setSpeakingFull] = useState(false);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [completedSaved, setCompletedSaved] = useState(false);
 
   const loadLesson = useCallback(
     async (selectedTopic: string) => {
+      stopAllSpeech();
+      setSpeakingFull(false);
       setLoading(true);
+      setErrorMsg(null);
       setAnswers({});
       setCompletedSaved(false);
       try {
-        const res = await fetch("/api/generate-lesson", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "reading",
-            level: profile.level,
-            topic: selectedTopic,
-          }),
+        const data = await generateLessonClient({
+          type: "reading",
+          level: profile.level,
+          topic: selectedTopic,
         });
-        const data = (await res.json()) as {
-          lesson?: ReadingLesson;
-          notice?: string;
-        };
         if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson) {
+        if (data.lesson && "paragraphs" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(
             `Reading (${data.lesson.level}): "${data.lesson.title}". Texto: ${data.lesson.paragraphs[0]?.slice(0, 140)}...`
           );
+        } else {
+          setErrorMsg("No se pudo cargar la lectura. Inténtalo de nuevo.");
         }
+      } catch {
+        setErrorMsg("Error de conexión al generar la lectura.");
       } finally {
         setLoading(false);
       }
@@ -81,7 +85,10 @@ export function ReadingModule() {
     if (isHydrated && !lesson) {
       loadLesson(topic);
     }
-    return () => setActiveLessonContext(null);
+    return () => {
+      stopAllSpeech();
+      setActiveLessonContext(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated, profile.level]);
 
@@ -176,6 +183,21 @@ export function ReadingModule() {
         />
       </div>
 
+      {errorMsg && !loading && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+          <span className="flex items-center gap-2 font-semibold">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button
+            onClick={() => loadLesson(topic)}
+            className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {loading && (
         <LessonSkeleton
           title={`Redactando texto adaptado a nivel ${profile.level}...`}
@@ -205,7 +227,14 @@ export function ReadingModule() {
 
             <div className="space-y-4 text-[15px] leading-7 text-slate-700 dark:text-slate-300 sm:text-base sm:leading-8">
               {lesson.paragraphs.map((p, idx) => (
-                <p key={idx}>{p}</p>
+                <p
+                  key={idx}
+                  onClick={() => speakText(p, { rate: 0.95 })}
+                  title="Haz clic para escuchar este párrafo"
+                  className="cursor-pointer rounded-xl px-2 py-1 transition hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                >
+                  {p}
+                </p>
               ))}
             </div>
 
@@ -293,13 +322,32 @@ export function ReadingModule() {
               </button>
 
               <button
-                onClick={() =>
-                  speakText(lesson.paragraphs.join(" "), { rate: 0.95 })
-                }
+                onClick={() => {
+                  if (speakingFull) {
+                    stopAllSpeech();
+                    setSpeakingFull(false);
+                  } else {
+                    setSpeakingFull(true);
+                    speakText(lesson.paragraphs.join(" "), {
+                      rate: 0.95,
+                      onEnd: () => setSpeakingFull(false),
+                      onError: () => setSpeakingFull(false),
+                    });
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                <Volume2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-                Escuchar texto completo
+                {speakingFull ? (
+                  <>
+                    <Square className="h-3.5 w-3.5 fill-current text-rose-500" />
+                    Detener audio
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                    Escuchar texto completo
+                  </>
+                )}
               </button>
             </div>
           </article>

@@ -9,9 +9,13 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
   ci:
-    name: Lint & Build
+    name: Lint & Full Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -29,14 +33,61 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
-      - name: Run Next.js Production Build
+      - name: Run Next.js Full Build
         run: npm run build
         env:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
           AI_MODEL: ${{ vars.AI_MODEL || 'gemini-2.5-flash' }}
 
-  deploy:
-    name: Deploy to Vercel Production
+  deploy-pages:
+    name: Deploy Public Demo to GitHub Pages
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build static export for GitHub Pages
+        env:
+          NEXT_PUBLIC_STATIC_EXPORT: "true"
+          NEXT_PUBLIC_BASE_PATH: "/Ingles"
+        run: |
+          rm -rf src/app/api
+          npm run build
+          touch out/.nojekyll
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./out
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  deploy-vercel:
+    name: Deploy Full SSR to Vercel (Optional)
     needs: ci
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -58,8 +109,7 @@ jobs:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
         run: |
           if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "Vercel deployment secrets not configured yet. Skipping automated deploy." >> "$GITHUB_STEP_SUMMARY"
-            echo "Configure VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID in GitHub Repository Secrets to enable auto-deploy on every push to main." >> "$GITHUB_STEP_SUMMARY"
+            echo "Vercel secrets not configured; public app is deployed via GitHub Pages." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -67,5 +117,4 @@ jobs:
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           vercel build --prod --token="$VERCEL_TOKEN"
           DEPLOY_URL=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
-          echo "Deployed to production: $DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "Production URL: $DEPLOY_URL"
+          echo "Deployed to Vercel production: $DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"

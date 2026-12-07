@@ -16,12 +16,22 @@ export function getRawApiKey(): string {
   return process.env.AI_API_KEY?.trim() || "";
 }
 
-export function isAIConfigured(): boolean {
-  const key = getRawApiKey();
-  return key.length > 10 && !PLACEHOLDER_KEYS.has(key.toLowerCase());
+export function isValidApiKey(key?: string): boolean {
+  const clean = (key || "").trim();
+  return clean.length > 10 && !PLACEHOLDER_KEYS.has(clean.toLowerCase());
 }
 
-function stripJsonFences(text: string): string {
+export function isAIConfigured(): boolean {
+  return isValidApiKey(getRawApiKey());
+}
+
+export function resolveApiKey(overrideKey?: string): string {
+  if (isAIConfigured()) return getRawApiKey();
+  if (isValidApiKey(overrideKey)) return (overrideKey || "").trim();
+  return "";
+}
+
+export function stripJsonFences(text: string): string {
   const trimmed = text.trim();
   const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   if (fenceMatch) return fenceMatch[1].trim();
@@ -35,9 +45,11 @@ function stripJsonFences(text: string): string {
 
 export async function generateStructuredJSON<T>(
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  overrideApiKey?: string
 ): Promise<{ data: T | null; demoMode: boolean; error?: string }> {
-  if (!isAIConfigured()) {
+  const apiKey = resolveApiKey(overrideApiKey);
+  if (!apiKey) {
     return {
       data: null,
       demoMode: true,
@@ -46,7 +58,7 @@ export async function generateStructuredJSON<T>(
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(getRawApiKey());
+    const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({
       model: getAIModelName(),
       systemInstruction: systemPrompt,
@@ -79,19 +91,20 @@ export async function generateStructuredJSON<T>(
 export async function generateTextResponse(
   systemPrompt: string,
   history: { role: "user" | "model"; text: string }[],
-  message: string
+  message: string,
+  overrideApiKey?: string
 ): Promise<{ text: string | null; demoMode: boolean; error?: string }> {
-  if (!isAIConfigured()) {
+  const apiKey = resolveApiKey(overrideApiKey);
+  if (!apiKey) {
     return {
-      data: null,
       text: null,
       demoMode: true,
       error: "AI_API_KEY no configurada en .env.local",
-    } as { text: string | null; demoMode: boolean; error?: string };
+    };
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(getRawApiKey());
+    const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({
       model: getAIModelName(),
       systemInstruction: systemPrompt,
