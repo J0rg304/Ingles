@@ -107,6 +107,11 @@ export function VocabularyModule() {
     "all"
   );
 
+  const requestIdRef = useRef(0);
+  const initLevelRef = useRef<string | null>(null);
+  const topicRef = useRef(topic);
+  topicRef.current = topic;
+
   useEffect(() => {
     setSttSupported(isSpeechRecognitionSupported());
     return () => {
@@ -117,6 +122,7 @@ export function VocabularyModule() {
 
   const loadLesson = useCallback(
     async (selectedTopic: string) => {
+      const reqId = ++requestIdRef.current;
       setLoading(true);
       setErrorState(null);
       setCardIndex(0);
@@ -135,6 +141,8 @@ export function VocabularyModule() {
           level: profile.level,
           topic: selectedTopic,
         });
+        if (reqId !== requestIdRef.current) return;
+
         if (data.error || !data.lesson || !("flashcards" in data.lesson)) {
           setErrorState({
             message:
@@ -150,15 +158,25 @@ export function VocabularyModule() {
           `Vocabulario (${data.lesson.level}): ${data.lesson.topic} — ${data.lesson.grammarFocus}`
         );
       } catch {
+        if (reqId !== requestIdRef.current) return;
         setErrorState({
           message: "Error de conexión al generar el vocabulario.",
         });
       } finally {
-        setLoading(false);
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [profile.level, setActiveLessonContext]
   );
+
+  useEffect(() => {
+    if (initLevelRef.current !== profile.level) {
+      initLevelRef.current = profile.level;
+      loadLesson(topicRef.current);
+    }
+  }, [profile.level, loadLesson]);
 
   const currentCard = lesson?.flashcards[cardIndex];
 

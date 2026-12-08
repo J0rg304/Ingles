@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateStructuredJSON } from "@/lib/ai";
 import { pickSurpriseTopic } from "@/lib/fallback-data";
 import {
+  normalizeReadingLesson,
+  normalizeVocabularyLesson,
+} from "@/lib/json-utils";
+import {
   buildGrammarPrompt,
   buildListeningPrompt,
   buildReadingPrompt,
@@ -15,8 +19,6 @@ import {
   CustomRoleplayConfig,
   GrammarLesson,
   ListeningLesson,
-  ReadingLesson,
-  VocabularyLesson,
   WritingLesson,
 } from "@/types";
 
@@ -75,47 +77,19 @@ export async function POST(req: NextRequest) {
       body?.format === "monologue" ? "monologue" : "dialogue";
 
     if (type === "reading") {
-      const aiResp = await generateStructuredJSON<ReadingLesson>(
+      const aiResp = await generateStructuredJSON<unknown>(
         "You are FluentAI, an expert English teacher generating structured JSON reading exams.",
         buildReadingPrompt(level, resolvedTopic)
       );
 
-      if (
-        !aiResp.data ||
-        !Array.isArray(aiResp.data.paragraphs) ||
-        aiResp.data.paragraphs.length === 0 ||
-        !Array.isArray(aiResp.data.questions) ||
-        aiResp.data.questions.length === 0
-      ) {
+      const lesson = normalizeReadingLesson(aiResp.data, level, resolvedTopic);
+      if (!lesson) {
         return aiUnavailableResponse(aiResp.error, aiResp.retryAfterSec);
       }
 
-      const openQuestions =
-        Array.isArray(aiResp.data.openQuestions) &&
-        aiResp.data.openQuestions.length > 0
-          ? aiResp.data.openQuestions
-          : [
-              {
-                id: "oq1",
-                question: `Explain in your own words the main idea about ${resolvedTopic} from this text.`,
-                guidanceEs:
-                  "Responde en inglés con tus propias palabras basándote en el texto.",
-                minWords: 12,
-              },
-            ];
-
       return NextResponse.json(
         {
-          lesson: {
-            ...aiResp.data,
-            level,
-            topic: aiResp.data.topic || resolvedTopic,
-            estimatedMinutes: aiResp.data.estimatedMinutes || 4,
-            keyVocabulary: Array.isArray(aiResp.data.keyVocabulary)
-              ? aiResp.data.keyVocabulary
-              : [],
-            openQuestions,
-          },
+          lesson,
           provider: aiResp.provider,
         },
         { headers: NO_STORE_HEADERS }
@@ -272,40 +246,19 @@ export async function POST(req: NextRequest) {
     }
 
     // vocabulary
-    const aiResp = await generateStructuredJSON<VocabularyLesson>(
+    const aiResp = await generateStructuredJSON<unknown>(
       "You are FluentAI, an expert English vocabulary coach generating structured JSON lessons.",
       buildVocabularyPrompt(level, resolvedTopic)
     );
 
-    if (
-      !aiResp.data ||
-      !Array.isArray(aiResp.data.flashcards) ||
-      aiResp.data.flashcards.length === 0 ||
-      !Array.isArray(aiResp.data.fillBlanks) ||
-      aiResp.data.fillBlanks.length === 0
-    ) {
+    const lesson = normalizeVocabularyLesson(aiResp.data, level, resolvedTopic);
+    if (!lesson) {
       return aiUnavailableResponse(aiResp.error, aiResp.retryAfterSec);
     }
 
-    const sentencePrompts =
-      Array.isArray(aiResp.data.sentencePrompts) &&
-      aiResp.data.sentencePrompts.length > 0
-        ? aiResp.data.sentencePrompts
-        : aiResp.data.flashcards.slice(0, 3).map((fc, idx) => ({
-            id: `sp-${idx + 1}`,
-            targetWord: fc.word,
-            meaningEs: fc.definitionEs,
-            promptEs: `Escribe una frase original en inglés usando "${fc.word}".`,
-          }));
-
     return NextResponse.json(
       {
-        lesson: {
-          ...aiResp.data,
-          level,
-          topic: aiResp.data.topic || resolvedTopic,
-          sentencePrompts,
-        },
+        lesson,
         provider: aiResp.provider,
       },
       { headers: NO_STORE_HEADERS }

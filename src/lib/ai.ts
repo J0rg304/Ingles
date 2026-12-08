@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { safeParseAIJson } from "@/lib/json-utils";
 
 const PLACEHOLDER_KEYS = new Set([
   "",
@@ -354,8 +355,8 @@ export async function generateStructuredJSON<T>(
         },
       });
       const result = await model.generateContent(userPrompt);
-      const parsed = JSON.parse(stripJsonFences(result.response.text())) as T;
-      return { data: parsed, provider: "gemini" };
+      const parsed = safeParseAIJson<T>(result.response.text());
+      if (parsed) return { data: parsed, provider: "gemini" };
     } catch {
       // Fall through
     }
@@ -373,8 +374,8 @@ export async function generateStructuredJSON<T>(
           { role: "user", content: userPrompt },
         ],
       });
-      const parsed = JSON.parse(stripJsonFences(content)) as T;
-      return { data: parsed, provider: "groq" };
+      const parsed = safeParseAIJson<T>(content);
+      if (parsed) return { data: parsed, provider: "groq" };
     } catch {
       // Fall through
     }
@@ -392,8 +393,8 @@ export async function generateStructuredJSON<T>(
           { role: "user", content: userPrompt },
         ],
       });
-      const parsed = JSON.parse(stripJsonFences(content)) as T;
-      return { data: parsed, provider: "openrouter" };
+      const parsed = safeParseAIJson<T>(content);
+      if (parsed) return { data: parsed, provider: "openrouter" };
     } catch {
       // Fall through
     }
@@ -416,7 +417,11 @@ export async function generateStructuredJSON<T>(
             sendJsonMode: provider.sendJsonMode,
             disableReasoning: provider.disableReasoning,
           });
-    return JSON.parse(stripJsonFences(content)) as T;
+    const parsed = safeParseAIJson<T>(content);
+    if (!parsed) {
+      throw new Error("Formato JSON inválido del proveedor de IA");
+    }
+    return parsed;
   });
 
   return {

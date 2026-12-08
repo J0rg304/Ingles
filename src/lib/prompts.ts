@@ -54,29 +54,24 @@ Return ONLY valid JSON matching this schema:
 export function buildReadingPrompt(level: CEFRLevel, topic: string): string {
   const nonce = requestNonce();
   return `Generation ID: ${nonce}. You are FluentAI, a senior English curriculum designer for Spanish-speaking students.
-Create a completely ORIGINAL, fresh Reading Comprehension exam strictly about the topic "${topic}" calibrated to CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
+Create a completely ORIGINAL, concise Reading Comprehension exam strictly about "${topic}" at CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
 
 Requirements:
-1. CRITICAL LANGUAGE RULE: Even if "${topic}" is written in Spanish, you MUST write "title", ALL "paragraphs", "keyVocabulary.word", "keyVocabulary.example", "questions", "options", and "openQuestions.question" strictly in natural ENGLISH. Only "meaningEs", "explanation", "optionExplanations", and "guidanceEs" are in Spanish.
-2. All 3-4 English paragraphs MUST focus 100% on "${topic}" with specific facts, stories, or angles (never generic filler).
-3. Include 4 to 5 useful English key vocabulary items extracted directly from the text, with Spanish meanings, phonetic guide, and example sentence.
-4. Part 1 ("questions"): Exactly 4 multiple-choice comprehension questions in English based EXCLUSIVELY on the passage you wrote, with Spanish explanations ("explanation" + "optionExplanations" array of length 4).
-5. Part 2 ("openQuestions"): Exactly 2 open-ended writing questions in English asking the student to explain ideas or give an opinion in their own words based on the passage (e.g. "Explain in your own words why...", "Based on the text, what do you think about...?"). Include "guidanceEs" in Spanish and "minWords" (${level === "A1" || level === "A2" ? 12 : 20}).
+1. CRITICAL LANGUAGE RULE: Even if "${topic}" is written in Spanish, write "title", ALL "paragraphs", "keyVocabulary.word", "keyVocabulary.example", "questions", "options", and "openQuestions.question" strictly in natural ENGLISH. Only "meaningEs", "explanation", and "guidanceEs" are in Spanish.
+2. Write 3 crisp, engaging English paragraphs (45-65 words each) 100% focused on "${topic}". Avoid double quotes inside string values (use single quotes if needed).
+3. Include 4 key English vocabulary items from the passage.
+4. Part 1 ("questions"): Exactly 4 multiple-choice questions in English based on the passage, with concise 1-sentence Spanish "explanation".
+5. Part 2 ("openQuestions"): Exactly 2 open-ended writing questions in English asking the student to explain ideas or express an opinion about the text, with "guidanceEs" in Spanish and "minWords" (${level === "A1" || level === "A2" ? 12 : 18}).
 
-Return ONLY valid JSON matching this exact structure:
+Return ONLY a single compact valid JSON object (no markdown fences, no extra commentary):
 {
-  "title": "Engaging English title strictly about ${topic}",
+  "title": "Engaging English title about ${topic}",
   "topic": "${topic}",
   "level": "${level}",
   "estimatedMinutes": 4,
-  "paragraphs": ["Paragraph 1...", "Paragraph 2...", "Paragraph 3..."],
+  "paragraphs": ["Paragraph 1 (45-65 words)...", "Paragraph 2...", "Paragraph 3..."],
   "keyVocabulary": [
-    {
-      "word": "word or phrase",
-      "meaningEs": "significado en español",
-      "phonetic": "/fəˈnetɪk/",
-      "example": "Short example sentence in English."
-    }
+    { "word": "term", "meaningEs": "significado", "phonetic": "/tɜːrm/", "example": "Short sentence." }
   ],
   "questions": [
     {
@@ -84,15 +79,14 @@ Return ONLY valid JSON matching this exact structure:
       "question": "Question in English?",
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 0,
-      "explanation": "Explicación clara en español.",
-      "optionExplanations": ["...", "...", "...", "..."]
+      "explanation": "Explicación breve en español."
     }
   ],
   "openQuestions": [
     {
       "id": "oq1",
       "question": "Explain in your own words...",
-      "guidanceEs": "Responde en inglés con tus propias palabras basándote en el texto.",
+      "guidanceEs": "Responde en inglés con tus palabras según el texto.",
       "minWords": 15
     }
   ]
@@ -107,20 +101,20 @@ export function buildListeningPrompt(
   const nonce = requestNonce();
   const speakerInstruction =
     format === "dialogue"
-      ? "a natural conversation between 2 distinct speakers (e.g., Alex and Maya) with 6 to 8 alternating lines"
-      : "a natural, engaging monologue (podcast clip, story, or voice note) by 1 speaker split into 5 to 6 spoken segments";
+      ? "a natural conversation between 2 speakers (Alex and Maya) with 6 alternating lines"
+      : "a natural monologue by 1 speaker split into 5 spoken segments";
 
   return `Generation ID: ${nonce}. You are FluentAI, a senior English listening coach for Spanish-speaking learners.
 Create a completely ORIGINAL Listening Comprehension exam strictly about "${topic}" calibrated to CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
 Format: ${format} (${speakerInstruction}).
 
 Requirements:
-1. CRITICAL LANGUAGE RULE: Even if "${topic}" is written in Spanish, "title", ALL spoken "lines.text", "questions", "options", and "openQuestions.question" MUST be written strictly in natural ENGLISH (sound natural for Text-to-Speech, no emojis or stage directions inside "text").
+1. CRITICAL LANGUAGE RULE: Even if "${topic}" is written in Spanish, "title", ALL spoken "lines.text", "questions", "options", and "openQuestions.question" MUST be written strictly in natural ENGLISH (sound natural for Text-to-Speech, no emojis or stage directions).
 2. Provide "contextEs": a short 1-sentence scene setup in Spanish.
-3. Part 1 ("questions"): Exactly 3 to 4 multiple-choice listening questions in English based EXCLUSIVELY on the audio script, with Spanish explanations.
-4. Part 2 ("openQuestions"): Exactly 2 open-ended writing questions in English asking the student to summarize or express an opinion based on what they heard, with "guidanceEs" in Spanish and "minWords".
+3. Part 1 ("questions"): Exactly 3 to 4 multiple-choice listening questions in English based on the script, with concise Spanish "explanation".
+4. Part 2 ("openQuestions"): Exactly 2 open-ended writing questions in English based on what they heard, with "guidanceEs" in Spanish and "minWords".
 
-Return ONLY valid JSON matching this exact structure:
+Return ONLY a single compact valid JSON object (no markdown fences):
 {
   "title": "Engaging English title strictly about ${topic}",
   "topic": "${topic}",
@@ -136,8 +130,7 @@ Return ONLY valid JSON matching this exact structure:
       "question": "Comprehension question in English?",
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 1,
-      "explanation": "Explicación en español...",
-      "optionExplanations": ["...", "...", "...", "..."]
+      "explanation": "Explicación en español..."
     }
   ],
   "openQuestions": [
@@ -154,15 +147,16 @@ Return ONLY valid JSON matching this exact structure:
 export function buildVocabularyPrompt(level: CEFRLevel, topic: string): string {
   const nonce = requestNonce();
   return `Generation ID: ${nonce}. You are FluentAI, an expert English vocabulary and grammar teacher for Spanish speakers.
-Generate an ORIGINAL Vocabulary & Practice pack strictly focused on "${topic}" at CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
+Generate an ORIGINAL, compact Vocabulary & Practice pack strictly focused on "${topic}" at CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
 
 Requirements:
-1. "grammarFocus": A concise Spanish title for a grammar point paired with "${topic}".
-2. "flashcards": Exactly 6 practical, fresh English words or collocations specifically relevant to "${topic}" at CEFR ${level}.
-3. "fillBlanks": Exactly 4 fill-in-the-blank exercises using "___" once, 4 options, "hintEs", and "explanationEs".
-4. "sentencePrompts": Exactly 3 open sentence-writing prompts asking the student to write an original sentence in English using 3 different words from the flashcards!
+1. CRITICAL LANGUAGE RULE: Even if "${topic}" is written in Spanish, "word", "definitionEn", "example", "fillBlanks.sentence", "fillBlanks.answer", and "fillBlanks.options" MUST be in ENGLISH. Only "grammarFocus", "definitionEs", "grammarNoteEs", "hintEs", "explanationEs", "meaningEs", and "promptEs" are in Spanish.
+2. "grammarFocus": Concise Spanish title of a grammar focus paired with "${topic}".
+3. "flashcards": Exactly 5 practical English words or collocations specifically about "${topic}" (keep fields short, no double quotes inside values).
+4. "fillBlanks": Exactly 3 fill-in-the-blank items using "___" once, 4 options, "hintEs", and "explanationEs".
+5. "sentencePrompts": Exactly 3 open sentence-writing prompts using 3 different words from the flashcards.
 
-Return ONLY valid JSON matching this exact structure:
+Return ONLY a single compact valid JSON object (no markdown fences, no commentary):
 {
   "topic": "${topic}",
   "level": "${level}",
@@ -173,10 +167,10 @@ Return ONLY valid JSON matching this exact structure:
       "word": "word",
       "phonetic": "/wɜːrd/",
       "partOfSpeech": "noun",
-      "definitionEn": "Clear definition in English",
-      "definitionEs": "Traducción o definición en español",
-      "example": "Natural example sentence about ${topic}.",
-      "grammarNoteEs": "Nota útil de uso."
+      "definitionEn": "Short definition in English",
+      "definitionEs": "Traducción en español",
+      "example": "Short natural example about ${topic}.",
+      "grammarNoteEs": "Nota breve."
     }
   ],
   "fillBlanks": [
@@ -185,16 +179,16 @@ Return ONLY valid JSON matching this exact structure:
       "sentence": "Sentence with ___ here.",
       "answer": "word",
       "options": ["word", "opt2", "opt3", "opt4"],
-      "hintEs": "Pista en español.",
-      "explanationEs": "Explicación en español."
+      "hintEs": "Pista breve.",
+      "explanationEs": "Explicación breve."
     }
   ],
   "sentencePrompts": [
     {
       "id": "sp1",
       "targetWord": "word",
-      "meaningEs": "significado en español",
-      "promptEs": "Escribe una frase original en inglés sobre ${topic} usando 'word'."
+      "meaningEs": "significado",
+      "promptEs": "Escribe una frase en inglés sobre ${topic} usando 'word'."
     }
   ]
 }`;

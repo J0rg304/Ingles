@@ -3,6 +3,11 @@ import {
   pickSurpriseTopic,
 } from "@/lib/fallback-data";
 import {
+  normalizeReadingLesson,
+  normalizeVocabularyLesson,
+  safeParseAIJson,
+} from "@/lib/json-utils";
+import {
   buildExamEvaluationPrompt,
   buildGrammarPrompt,
   buildListeningPrompt,
@@ -83,18 +88,6 @@ function checkClientRateLimit(): string | null {
   }
   clientCallTimestamps.push(now);
   return null;
-}
-
-function stripJsonFences(text: string): string {
-  const trimmed = text.trim();
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  if (fenceMatch) return fenceMatch[1].trim();
-  const firstBrace = trimmed.indexOf("{");
-  const lastBrace = trimmed.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    return trimmed.slice(firstBrace, lastBrace + 1);
-  }
-  return trimmed;
 }
 
 function parseRetrySeconds(text: string, header: string | null): number {
@@ -278,14 +271,14 @@ async function callFreeBrowserJSON<T>(
   if (!res.text) {
     return { data: null, error: res.error, retryAfterSec: res.retryAfterSec };
   }
-  try {
-    return { data: JSON.parse(stripJsonFences(res.text)) as T };
-  } catch {
+  const parsed = safeParseAIJson<T>(res.text);
+  if (!parsed) {
     return {
       data: null,
       error: "La IA devolvió un formato incompleto. Pulsa Reintentar.",
     };
   }
+  return { data: parsed };
 }
 
 function resolveTopicName(rawTopic: string): string {
@@ -363,33 +356,13 @@ export async function generateLessonClient(payload: {
   const format = payload.format === "monologue" ? "monologue" : "dialogue";
 
   if (payload.type === "reading") {
-    const ai = await callFreeBrowserJSON<ReadingLesson>(
+    const ai = await callFreeBrowserJSON<unknown>(
       "You are FluentAI, an expert English teacher generating structured JSON reading exams.",
       buildReadingPrompt(payload.level, resolvedTopic)
     );
-    if (ai.data?.paragraphs?.length && ai.data?.questions?.length) {
-      return {
-        lesson: {
-          ...ai.data,
-          level: payload.level,
-          topic: ai.data.topic || resolvedTopic,
-          estimatedMinutes: ai.data.estimatedMinutes || 4,
-          keyVocabulary: Array.isArray(ai.data.keyVocabulary)
-            ? ai.data.keyVocabulary
-            : [],
-          openQuestions: Array.isArray(ai.data.openQuestions)
-            ? ai.data.openQuestions
-            : [
-                {
-                  id: "oq1",
-                  question: `Explain in your own words the main idea about ${resolvedTopic} from this text.`,
-                  guidanceEs:
-                    "Responde en inglés con tus propias palabras según la lectura.",
-                  minWords: 12,
-                },
-              ],
-        },
-      };
+    const lesson = normalizeReadingLesson(ai.data, payload.level, resolvedTopic);
+    if (lesson) {
+      return { lesson };
     }
     return {
       error: ai.error || "No se pudo generar la lectura. Pulsa Reintentar.",
@@ -513,26 +486,13 @@ export async function generateLessonClient(payload: {
     };
   }
 
-  const ai = await callFreeBrowserJSON<VocabularyLesson>(
+  const ai = await callFreeBrowserJSON<unknown>(
     "You are FluentAI, an expert English vocabulary coach generating structured JSON lessons.",
     buildVocabularyPrompt(payload.level, resolvedTopic)
   );
-  if (ai.data?.flashcards?.length && ai.data?.fillBlanks?.length) {
-    return {
-      lesson: {
-        ...ai.data,
-        level: payload.level,
-        topic: ai.data.topic || resolvedTopic,
-        sentencePrompts: Array.isArray(ai.data.sentencePrompts)
-          ? ai.data.sentencePrompts
-          : ai.data.flashcards.slice(0, 3).map((fc, idx) => ({
-              id: `sp-${idx + 1}`,
-              targetWord: fc.word,
-              meaningEs: fc.definitionEs,
-              promptEs: `Escribe una frase original en inglés usando "${fc.word}".`,
-            })),
-      },
-    };
+  const lesson = normalizeVocabularyLesson(ai.data, payload.level, resolvedTopic);
+  if (lesson) {
+    return { lesson };
   }
   return {
     error: ai.error || "No se pudo generar el vocabulario. Pulsa Reintentar.",

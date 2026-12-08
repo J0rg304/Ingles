@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   BookmarkCheck,
@@ -67,6 +67,11 @@ export function ReadingModule() {
     retryAfterSec?: number;
   } | null>(null);
 
+  const requestIdRef = useRef(0);
+  const initLevelRef = useRef<string | null>(null);
+  const topicRef = useRef(topic);
+  topicRef.current = topic;
+
   useEffect(() => {
     return () => {
       stopAllSpeech();
@@ -76,6 +81,7 @@ export function ReadingModule() {
 
   const loadLesson = useCallback(
     async (selectedTopic: string) => {
+      const reqId = ++requestIdRef.current;
       stopAllSpeech();
       setSpeakingFull(false);
       setLoading(true);
@@ -92,6 +98,8 @@ export function ReadingModule() {
           level: profile.level,
           topic: selectedTopic,
         });
+        if (reqId !== requestIdRef.current) return;
+
         if (data.error || !data.lesson || !("paragraphs" in data.lesson)) {
           setErrorState({
             message:
@@ -106,15 +114,25 @@ export function ReadingModule() {
           `Reading (${data.lesson.level}): "${data.lesson.title}". Texto: ${data.lesson.paragraphs[0]?.slice(0, 140)}...`
         );
       } catch {
+        if (reqId !== requestIdRef.current) return;
         setErrorState({
           message: "Error de conexión al generar la lectura.",
         });
       } finally {
-        setLoading(false);
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [profile.level, setActiveLessonContext]
   );
+
+  useEffect(() => {
+    if (initLevelRef.current !== profile.level) {
+      initLevelRef.current = profile.level;
+      loadLesson(topicRef.current);
+    }
+  }, [profile.level, loadLesson]);
 
   const handleSelectAnswer = (questionId: string, optionIdx: number) => {
     if (answers[questionId] !== undefined || !lesson) return;
