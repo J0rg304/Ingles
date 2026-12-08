@@ -17,6 +17,7 @@ import {
   TrendingUp,
   Volume2,
 } from "lucide-react";
+import { AIErrorCard } from "@/components/shared/AIErrorCard";
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
@@ -29,15 +30,14 @@ import { WritingEvaluation, WritingLesson } from "@/types";
 const PRESET_TOPICS = [
   "Inteligencia Artificial",
   "Viaje a Tokio",
-  "Entrevista Tech",
+  "Coches eléctricos",
+  "Cocina japonesa",
   "Fútbol",
-  "Vida Saludable",
 ];
 
 export function WritingModule() {
   const {
     profile,
-    isHydrated,
     soundEnabled,
     recordActivity,
     openTutorWithPrompt,
@@ -47,36 +47,55 @@ export function WritingModule() {
   const [topic, setTopic] = useState("Inteligencia Artificial");
   const [lesson, setLesson] = useState<WritingLesson | null>(null);
   const [loadingLesson, setLoadingLesson] = useState(false);
+  const [lessonError, setLessonError] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
 
   const [draft, setDraft] = useState("");
   const [evaluating, setEvaluating] = useState(false);
   const [evaluation, setEvaluation] = useState<WritingEvaluation | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [evalError, setEvalError] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
   const [copiedNative, setCopiedNative] = useState(false);
+
+  useEffect(() => {
+    return () => setActiveLessonContext(null);
+  }, [setActiveLessonContext]);
 
   const loadPrompt = useCallback(
     async (selectedTopic: string) => {
       setLoadingLesson(true);
+      setLessonError(null);
       setEvaluation(null);
+      setEvalError(null);
       setDraft("");
-      setErrorMsg(null);
       try {
         const data = await generateLessonClient({
           type: "writing",
           level: profile.level,
           topic: selectedTopic,
         });
-        if (data.error) {
-          setErrorMsg(data.error);
-        } else if (data.lesson && "promptEn" in data.lesson) {
-          setTopic(data.lesson.topic || selectedTopic);
-          setLesson(data.lesson);
-          setActiveLessonContext(
-            `Writing (${data.lesson.level}): "${data.lesson.title}". Prompt: ${data.lesson.promptEn}`
-          );
+        if (data.error || !data.lesson || !("promptEn" in data.lesson)) {
+          setLessonError({
+            message:
+              data.error ||
+              "No se pudo generar el prompt de Writing. Pulsa Reintentar.",
+            retryAfterSec: data.retryAfterSec,
+          });
+          return;
         }
+        setTopic(data.lesson.topic || selectedTopic);
+        setLesson(data.lesson);
+        setActiveLessonContext(
+          `Writing (${data.lesson.level}): "${data.lesson.title}". Prompt: ${data.lesson.promptEn}`
+        );
       } catch {
-        setErrorMsg("No se pudo generar la propuesta de Writing.");
+        setLessonError({
+          message: "Error de conexión al generar la propuesta de Writing.",
+        });
       } finally {
         setLoadingLesson(false);
       }
@@ -84,27 +103,21 @@ export function WritingModule() {
     [profile.level, setActiveLessonContext]
   );
 
-  useEffect(() => {
-    if (isHydrated && !lesson) {
-      loadPrompt(topic);
-    }
-    return () => setActiveLessonContext(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated, profile.level]);
-
   const wordCount = useMemo(
     () => draft.trim().split(/\s+/).filter(Boolean).length,
     [draft]
   );
 
-  const handleEvaluate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleEvaluate = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!lesson || evaluating) return;
     if (draft.trim().length < 10) {
-      setErrorMsg("Escribe al menos un par de frases antes de corregir.");
+      setEvalError({
+        message: "Escribe al menos un par de frases antes de corregir.",
+      });
       return;
     }
-    setErrorMsg(null);
+    setEvalError(null);
     setEvaluating(true);
 
     try {
@@ -116,7 +129,11 @@ export function WritingModule() {
         text: draft,
       });
       if (data.error || !data.evaluation) {
-        setErrorMsg(data.error || "No se pudo evaluar el texto.");
+        setEvalError({
+          message:
+            data.error || "No se pudo evaluar el texto. Pulsa Reintentar.",
+          retryAfterSec: data.retryAfterSec,
+        });
         return;
       }
       setEvaluation(data.evaluation);
@@ -128,7 +145,9 @@ export function WritingModule() {
         xpEarned: 35 + Math.round(data.evaluation.score * 2),
       });
     } catch {
-      setErrorMsg("Error de conexión al enviar tu redacción.");
+      setEvalError({
+        message: "Error de conexión al enviar tu redacción.",
+      });
     } finally {
       setEvaluating(false);
     }
@@ -145,7 +164,7 @@ export function WritingModule() {
     }
   };
 
-  const levelInfo = CEFR_INFO[profile.level];
+  const levelInfo = CEFR_INFO[profile.level] || CEFR_INFO.A1;
 
   return (
     <div className="space-y-6">
@@ -159,7 +178,7 @@ export function WritingModule() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Writing con Corrección IA
+                  Writing con Corrección Frase por Frase
                 </h1>
                 <span
                   className={`rounded-md border px-2 py-0.5 text-xs font-bold ${levelInfo.badgeBg} ${levelInfo.badgeText} ${levelInfo.badgeBorder} dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300`}
@@ -168,24 +187,26 @@ export function WritingModule() {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Redacta sobre cualquier tema y recibe nota /10, cambios
-                resaltados y versión nativa
+                Propuesta personalizada sobre tu tema + evaluación frase por
+                frase, nota /10 y versión nativa
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => loadPrompt(topic)}
-            disabled={loadingLesson}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            {loadingLesson ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-            Nuevo prompt
-          </button>
+          {lesson && (
+            <button
+              onClick={() => loadPrompt(topic)}
+              disabled={loadingLesson}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {loadingLesson ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Nuevo prompt
+            </button>
+          )}
         </div>
 
         <TopicSelector
@@ -193,7 +214,7 @@ export function WritingModule() {
           presets={PRESET_TOPICS}
           loading={loadingLesson}
           placeholder="Escribe cualquier tema para redactar (ej. Viaje a Tokio, Mi serie favorita, IA...)"
-          buttonLabel="Generar prompt"
+          buttonLabel="Generar prompt con IA"
           onSelectTopic={(t) => {
             setTopic(t);
             loadPrompt(t);
@@ -201,11 +222,39 @@ export function WritingModule() {
         />
       </div>
 
+      {lessonError && !loadingLesson && (
+        <AIErrorCard
+          message={lessonError.message}
+          retryAfterSec={lessonError.retryAfterSec}
+          onRetry={() => loadPrompt(topic)}
+        />
+      )}
+
       {loadingLesson && (
         <LessonSkeleton
-          title={`Preparando propuesta de Writing (${profile.level})...`}
-          subtitle={`Tema: ${topic}`}
+          title={`Preparando propuesta de Writing (${profile.level}) sobre "${topic}"...`}
+          subtitle="Definiendo palabras clave y guía de redacción"
         />
+      )}
+
+      {!loadingLesson && !lesson && !lessonError && (
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white/80 p-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
+          <PenTool className="mx-auto mb-3 h-10 w-10 text-rose-500" />
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            Elige un tema para recibir tu reto de redacción
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            La IA propondrá un ejercicio a tu nivel con palabras clave y
+            corregirá tu texto frase por frase con una versión mejorada.
+          </p>
+          <button
+            onClick={() => loadPrompt(topic)}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700"
+          >
+            <Sparkles className="h-4 w-4" />
+            Crear reto sobre "{topic}"
+          </button>
+        </div>
       )}
 
       {!loadingLesson && lesson && (
@@ -233,7 +282,6 @@ export function WritingModule() {
                 <strong>En español:</strong> {lesson.promptEs}
               </p>
 
-              {/* Target Keywords (auto-highlight as user uses them) */}
               {lesson.targetKeywords.length > 0 && (
                 <div className="mt-4">
                   <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -269,7 +317,6 @@ export function WritingModule() {
                 </div>
               )}
 
-              {/* Tips */}
               {lesson.tipsEs.length > 0 && (
                 <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
                   {lesson.tipsEs.map((tip, i) => (
@@ -285,7 +332,6 @@ export function WritingModule() {
               )}
             </div>
 
-            {/* Editor Form */}
             <form
               onSubmit={handleEvaluate}
               className="rounded-3xl border border-slate-200 bg-white p-6 shadow-card dark:border-slate-800 dark:bg-slate-900"
@@ -317,10 +363,14 @@ export function WritingModule() {
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-900 outline-none transition focus:border-indigo-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400"
               />
 
-              {errorMsg && (
-                <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">
-                  {errorMsg}
-                </p>
+              {evalError && (
+                <div className="mt-3">
+                  <AIErrorCard
+                    message={evalError.message}
+                    retryAfterSec={evalError.retryAfterSec}
+                    onRetry={() => handleEvaluate()}
+                  />
+                </div>
               )}
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -363,7 +413,7 @@ export function WritingModule() {
           <div className="space-y-5 lg:col-span-6">
             {evaluating && (
               <LessonSkeleton
-                title="El Agente FluentAI está corrigiendo tu redacción..."
+                title="El Agente FluentAI está corrigiendo tu redacción frase por frase..."
                 subtitle="Analizando gramática, vocabulario, coherencia y estilo natural"
               />
             )}
@@ -374,12 +424,12 @@ export function WritingModule() {
                   <Sparkles className="h-6 w-6" />
                 </div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Corrección detallada al instante
+                  Corrección frase por frase con IA
                 </h3>
                 <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  Cuando envíes tu texto verás aquí tu nota sobre 10, los
-                  cambios resaltados en verde/rojo, la explicación de cada error
-                  y una versión reescrita como un nativo.
+                  Cuando envíes tu texto verás tu nota sobre 10, cada frase
+                  revisada una a una, los cambios resaltados y una versión
+                  reescrita más natural.
                 </p>
               </div>
             )}
@@ -411,7 +461,6 @@ export function WritingModule() {
                     </div>
                   </div>
 
-                  {/* Subscores */}
                   <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-4">
                     {(
                       [
@@ -442,11 +491,43 @@ export function WritingModule() {
                   </div>
                 </div>
 
+                {/* Sentence-by-sentence review */}
+                {evaluation.sentenceCorrections &&
+                  evaluation.sentenceCorrections.length > 0 && (
+                    <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900">
+                      <h3 className="mb-3 text-sm font-extrabold text-slate-900 dark:text-white">
+                        Corrección frase por frase
+                      </h3>
+                      <div className="space-y-3">
+                        {evaluation.sentenceCorrections.map((sc, idx) => (
+                          <div
+                            key={idx}
+                            className={`rounded-2xl border p-3.5 text-xs leading-relaxed ${
+                              sc.isCorrect
+                                ? "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                                : "border-amber-200 bg-amber-50/40 dark:border-amber-900/60 dark:bg-amber-950/20"
+                            }`}
+                          >
+                            <p className="text-slate-500 dark:text-slate-400">
+                              <strong>Original:</strong> {sc.original}
+                            </p>
+                            <p className="mt-1 font-semibold text-emerald-800 dark:text-emerald-300">
+                              <strong>Corregida:</strong> {sc.corrected}
+                            </p>
+                            <p className="mt-1 text-slate-700 dark:text-slate-300">
+                              {sc.noteEs}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                 {/* Highlighted Diff Corrected Text */}
                 <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900">
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                      Texto corregido (cambios resaltados)
+                      Texto corregido completo
                     </h3>
                     <button
                       onClick={() => speakText(evaluation.correctedText)}
@@ -479,23 +560,19 @@ export function WritingModule() {
                           </span>
                         );
                       }
-                      return <React.Fragment key={idx}>{seg.text}</React.Fragment>;
+                      return (
+                        <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                      );
                     })}
                   </p>
                 </div>
 
                 {/* Detailed Errors */}
-                <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900">
-                  <h3 className="mb-3 text-sm font-extrabold text-slate-900 dark:text-white">
-                    Análisis de errores ({evaluation.errors.length})
-                  </h3>
-
-                  {evaluation.errors.length === 0 ? (
-                    <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                      ¡No se detectaron errores gramaticales ni ortográficos
-                      relevantes!
-                    </p>
-                  ) : (
+                {evaluation.errors.length > 0 && (
+                  <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900">
+                    <h3 className="mb-3 text-sm font-extrabold text-slate-900 dark:text-white">
+                      Errores clave detectados ({evaluation.errors.length})
+                    </h3>
                     <div className="space-y-2.5">
                       {evaluation.errors.map((err, i) => (
                         <div
@@ -522,8 +599,8 @@ export function WritingModule() {
                         </div>
                       ))}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Native Rewrite */}
                 <div className="rounded-3xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-soft dark:border-indigo-900/60 dark:bg-indigo-950/30">

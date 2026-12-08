@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BookCheck,
   BookOpen,
   Brain,
   Flame,
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { href: "/reading", label: "Reading", icon: BookOpen },
   { href: "/listening", label: "Listening", icon: Headphones },
   { href: "/writing", label: "Writing", icon: PenTool },
+  { href: "/grammar", label: "Gramática", icon: BookCheck },
   { href: "/vocabulary", label: "Vocabulario", icon: Brain },
   { href: "/roleplay", label: "Roleplay", icon: MessageSquare },
 ];

@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   BarChart3,
+  BookCheck,
   BookmarkCheck,
   BookOpen,
   Brain,
@@ -29,7 +30,7 @@ const MODULES = [
   {
     href: "/reading",
     title: "Reading Adaptativo",
-    subtitle: "Cualquier tema adaptado a tu nivel + 4 preguntas",
+    subtitle: "Tema libre + preguntas test + respuesta escrita IA",
     badge: "+45 XP",
     icon: BookOpen,
     accent:
@@ -39,7 +40,7 @@ const MODULES = [
   {
     href: "/listening",
     title: "Listening Interactivo",
-    subtitle: "Audio US/UK, velocidad 0.8x–1.15x y transcripción",
+    subtitle: "Audio US/UK, test y preguntas escritas corregidas",
     badge: "+45 XP",
     icon: Headphones,
     accent:
@@ -57,9 +58,19 @@ const MODULES = [
     hoverBorder: "hover:border-rose-300 dark:hover:border-rose-700",
   },
   {
+    href: "/grammar",
+    title: "Gramática Aplicada",
+    subtitle: "Reglas con ejemplos, test y 3 frases corregidas por IA",
+    badge: "+50 XP",
+    icon: BookCheck,
+    accent:
+      "bg-teal-50 text-teal-600 border-teal-200 dark:bg-teal-950/60 dark:text-teal-400 dark:border-teal-900",
+    hoverBorder: "hover:border-teal-300 dark:hover:border-teal-700",
+  },
+  {
     href: "/vocabulary",
-    title: "Vocabulario & Gramática",
-    subtitle: "Flashcards con micrófono STT, huecos y Banco CSV",
+    title: "Vocabulario & Frases IA",
+    subtitle: "Flashcards STT, huecos, frases con IA y Banco CSV",
     badge: "+45 XP",
     icon: Brain,
     accent:
@@ -83,6 +94,7 @@ const HISTORY_FILTERS: { id: "all" | ActivityLog["module"]; label: string }[] = 
   { id: "reading", label: "Reading" },
   { id: "listening", label: "Listening" },
   { id: "writing", label: "Writing" },
+  { id: "grammar", label: "Gramática" },
   { id: "vocabulary", label: "Vocabulario" },
   { id: "roleplay", label: "Roleplay" },
 ];
@@ -91,6 +103,7 @@ const MODULE_BADGE_ES: Record<ActivityLog["module"], string> = {
   reading: "Reading",
   listening: "Listening",
   writing: "Writing",
+  grammar: "Gramática",
   vocabulary: "Vocabulario",
   roleplay: "Roleplay",
   placement: "Test Inicial",
@@ -133,6 +146,7 @@ export function Dashboard() {
       { id: "reading", label: "Reading", bar: "bg-emerald-500" },
       { id: "listening", label: "Listening", bar: "bg-sky-500" },
       { id: "writing", label: "Writing", bar: "bg-rose-500" },
+      { id: "grammar", label: "Gramática", bar: "bg-teal-500" },
       { id: "vocabulary", label: "Vocabulario", bar: "bg-violet-500" },
       { id: "roleplay", label: "Roleplay", bar: "bg-amber-500" },
     ] as const;

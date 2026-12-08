@@ -594,6 +594,7 @@ export function getFallbackReading(
       topic: cleanTopic,
       level,
       estimatedMinutes: 3,
+      openQuestions: [],
       paragraphs:
         cleanTopic === "Viajes"
           ? [
@@ -780,6 +781,7 @@ export function getFallbackReading(
       topic: cleanTopic,
       level,
       estimatedMinutes: 4,
+      openQuestions: [],
       paragraphs: [
         "Over the past decade, digital tools have quietly reshaped the way we organize both our work and leisure time. Tasks that once required phone calls, printed forms, or long queues can now be completed in a few minutes from a smartphone.",
         "Yet convenience often comes with an unexpected trade-off. Because notifications arrive constantly, many people feel pressure to stay reachable even during weekends or holidays. As a result, setting healthy boundaries around screen time has become just as important as learning new technical skills.",
@@ -874,6 +876,7 @@ export function getFallbackReading(
     topic: cleanTopic,
     level,
     estimatedMinutes: 5,
+    openQuestions: [],
     paragraphs: [
       "Conventional wisdom holds that expanding options inevitably empowers consumers and professionals alike. Whether selecting a career path, a software ecosystem, or a travel itinerary, abundance is routinely equated with freedom. Yet behavioral psychologists have long observed a subtler phenomenon: beyond a certain threshold, excessive choice can induce decision fatigue rather than satisfaction.",
       "When individuals confront dozens of nearly indistinguishable alternatives, the cognitive cost of comparison rises sharply. Even after committing to a decision, people frequently experience lingering doubt—wondering whether an overlooked option might have yielded a superior outcome. In fast-paced industries, this hesitation often delays execution far more than a genuine lack of resources.",
@@ -979,6 +982,7 @@ export function getFallbackListening(
       topic: cleanTopic,
       format: "monologue",
       level,
+      openQuestions: [],
       contextEs:
         tier === "basic"
           ? "Escucharás una nota de voz de Sam explicando su rutina de los sábados."
@@ -1096,6 +1100,7 @@ export function getFallbackListening(
       topic: cleanTopic,
       format: "dialogue",
       level,
+      openQuestions: [],
       contextEs:
         "Escucharás un diálogo entre una recepcionista de hotel y un huésped que acaba de llegar.",
       lines: [
@@ -1160,6 +1165,7 @@ export function getFallbackListening(
     topic: cleanTopic,
     format: "dialogue",
     level,
+    openQuestions: [],
     contextEs:
       "Escucharás a dos compañeros, Elena y Jordan, organizando un evento anual para su equipo.",
     lines: [
@@ -1225,6 +1231,7 @@ export function getFallbackVocabulary(
       topic: cleanTopic,
       level,
       grammarFocus: "Present Simple, Past Simple y preposiciones básicas",
+      sentencePrompts: [],
       flashcards: [
         {
           id: "fc1",
@@ -1335,6 +1342,7 @@ export function getFallbackVocabulary(
       topic: cleanTopic,
       level,
       grammarFocus: "Phrasal Verbs, Present Perfect y Condicionales",
+      sentencePrompts: [],
       flashcards: [
         {
           id: "fc1",
@@ -1444,6 +1452,7 @@ export function getFallbackVocabulary(
     topic: cleanTopic,
     level,
     grammarFocus: "Colocaciones avanzadas, inversión y conectores de contraste",
+    sentencePrompts: [],
     flashcards: [
       {
         id: "fc1",

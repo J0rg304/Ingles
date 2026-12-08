@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateStructuredJSON } from "@/lib/ai";
-import { evaluateDemoWriting } from "@/lib/fallback-data";
 import { buildWritingEvaluationPrompt } from "@/lib/prompts";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { CEFRLevel, WritingEvaluation } from "@/types";
 
+export const dynamic = "force-dynamic";
+
 const VALID_LEVELS: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
 export async function POST(req: NextRequest) {
   const limit = checkRateLimit(req);
@@ -35,7 +37,7 @@ export async function POST(req: NextRequest) {
     if (text.length < 5) {
       return NextResponse.json(
         { error: "Escribe al menos unas palabras antes de enviar." },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -50,11 +52,16 @@ export async function POST(req: NextRequest) {
       !aiResp.data.correctedText ||
       !aiResp.data.nativeRewrite
     ) {
-      return NextResponse.json({
-        evaluation: evaluateDemoWriting(level, topic, targetKeywords, text),
-        provider: "local-fallback",
-        fallbackUsed: true,
-      });
+      const status = aiResp.retryAfterSec ? 429 : 503;
+      return NextResponse.json(
+        {
+          error:
+            aiResp.error ||
+            "No se pudo evaluar tu redacción en este momento. Pulsa Reintentar.",
+          retryAfterSec: aiResp.retryAfterSec || 10,
+        },
+        { status, headers: NO_STORE_HEADERS }
+      );
     }
 
     const d = aiResp.data;
@@ -81,6 +88,9 @@ export async function POST(req: NextRequest) {
           ? d.correctedSegments
           : [{ text: d.correctedText, type: "unchanged" }],
       correctedText: d.correctedText,
+      sentenceCorrections: Array.isArray(d.sentenceCorrections)
+        ? d.sentenceCorrections
+        : [],
       errors: Array.isArray(d.errors) ? d.errors : [],
       nativeRewrite: d.nativeRewrite,
       strengthsEs: Array.isArray(d.strengthsEs) ? d.strengthsEs : [],
@@ -89,15 +99,17 @@ export async function POST(req: NextRequest) {
         d.overallFeedbackEs || "Buen trabajo en tu redacción.",
     };
 
-    return NextResponse.json({
-      evaluation,
-      provider: aiResp.provider,
-      fallbackUsed: false,
-    });
+    return NextResponse.json(
+      {
+        evaluation,
+        provider: aiResp.provider,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch {
     return NextResponse.json(
       { error: "No se pudo evaluar la redacción." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 }

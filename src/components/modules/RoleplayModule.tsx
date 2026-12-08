@@ -18,6 +18,7 @@ import {
   Utensils,
   Volume2,
 } from "lucide-react";
+import { AIErrorCard } from "@/components/shared/AIErrorCard";
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
@@ -71,6 +72,9 @@ export function RoleplayModule() {
     useState<CustomRoleplayConfig | null>(null);
   const [customTopicInput, setCustomTopicInput] = useState("");
   const [settingUpCustom, setSettingUpCustom] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retryAfterSec, setRetryAfterSec] = useState<number | undefined>();
+  const [failedMessage, setFailedMessage] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<RoleplayMessage[]>([]);
   const [input, setInput] = useState("");
@@ -98,6 +102,9 @@ export function RoleplayModule() {
   const startPresetScenario = (id: RoleplayScenarioId) => {
     const sc = getRoleplayScenario(id);
     const opening = getOpeningLine(sc, profile.level);
+    setErrorMsg(null);
+    setRetryAfterSec(undefined);
+    setFailedMessage(null);
     setCustomScenario(null);
     setSelectedScenarioId(id);
     setMessages([
@@ -117,28 +124,37 @@ export function RoleplayModule() {
   const startCustomScenario = async (topic: string) => {
     setCustomTopicInput(topic);
     setSettingUpCustom(true);
+    setErrorMsg(null);
+    setRetryAfterSec(undefined);
+    setFailedMessage(null);
     try {
       const data = await generateLessonClient({
         type: "roleplay-setup",
         level: profile.level,
         topic,
       });
-      if (data.lesson && "openingLine" in data.lesson) {
-        setSelectedScenarioId(null);
-        setCustomScenario(data.lesson);
-        setMessages([
-          {
-            id: `rp-init-${Date.now()}`,
-            role: "assistant",
-            content: data.lesson.openingLine,
-            timestamp: new Date().toISOString(),
-          },
-        ]);
-        setInput("");
-        setActiveLessonContext(
-          `Roleplay personalizado (${profile.level}): ${data.lesson.titleEs} con ${data.lesson.personaName}.`
+      if (data.error || !data.lesson || !("openingLine" in data.lesson)) {
+        setErrorMsg(
+          data.error ||
+            "No pudimos crear este escenario personalizado en tiempo real. Pulsa Reintentar."
         );
+        setRetryAfterSec(data.retryAfterSec);
+        return;
       }
+      setSelectedScenarioId(null);
+      setCustomScenario(data.lesson);
+      setMessages([
+        {
+          id: `rp-init-${Date.now()}`,
+          role: "assistant",
+          content: data.lesson.openingLine,
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+      setInput("");
+      setActiveLessonContext(
+        `Roleplay personalizado (${profile.level}): ${data.lesson.titleEs} con ${data.lesson.personaName}.`
+      );
     } finally {
       setSettingUpCustom(false);
     }
@@ -205,6 +221,9 @@ export function RoleplayModule() {
     setMessages(currentHistory);
     if (!textOverride) setInput("");
     setSending(true);
+    setErrorMsg(null);
+    setRetryAfterSec(undefined);
+    setFailedMessage(null);
 
     try {
       const data = await sendChatClient({
@@ -223,6 +242,18 @@ export function RoleplayModule() {
         history: messages,
       });
 
+      if (data.error || !data.reply) {
+        setMessages((prev) => prev.filter((m) => m.id !== userMsgId));
+        setFailedMessage(text);
+        setInput(text);
+        setErrorMsg(
+          data.error ||
+            "La IA no pudo responder a tu mensaje en este momento. Pulsa Reintentar."
+        );
+        setRetryAfterSec(data.retryAfterSec);
+        return;
+      }
+
       if (data.feedback?.isCorrect) {
         playSuccessChime(soundEnabled);
       }
@@ -236,9 +267,7 @@ export function RoleplayModule() {
         const assistantMsg: RoleplayMessage = {
           id: `rp-a-${Date.now()}`,
           role: "assistant",
-          content:
-            data.reply ||
-            "That's interesting! Could you tell me a bit more about that?",
+          content: data.reply!,
           timestamp: new Date().toISOString(),
         };
         return [...updated, assistantMsg];
@@ -294,6 +323,14 @@ export function RoleplayModule() {
             onSelectTopic={startCustomScenario}
           />
         </div>
+
+        {errorMsg && (
+          <AIErrorCard
+            message={errorMsg}
+            retryAfterSec={retryAfterSec}
+            onRetry={() => startCustomScenario(customTopicInput || "Viaje a Tokio")}
+          />
+        )}
 
         {settingUpCustom ? (
           <LessonSkeleton
@@ -505,6 +542,14 @@ export function RoleplayModule() {
               {activePersonaName} está respondiendo y el profe revisa tu frase...
             </div>
           </div>
+        )}
+
+        {errorMsg && (
+          <AIErrorCard
+            message={errorMsg}
+            retryAfterSec={retryAfterSec}
+            onRetry={() => handleSend(failedMessage || undefined)}
+          />
         )}
         <div ref={bottomRef} />
       </div>

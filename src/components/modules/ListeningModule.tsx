@@ -10,17 +10,20 @@ import {
   Loader2,
   MessageCircleQuestion,
   Pause,
+  PenLine,
   Play,
   RefreshCw,
   RotateCcw,
+  Send,
   Sparkles,
   Volume2,
   XCircle,
 } from "lucide-react";
+import { AIErrorCard } from "@/components/shared/AIErrorCard";
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
-import { generateLessonClient } from "@/lib/client-api";
+import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import {
   AccentType,
@@ -30,25 +33,32 @@ import {
   stopAllSpeech,
 } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
-import { ListeningLesson } from "@/types";
+import { ListeningLesson, OpenExamEvaluation } from "@/types";
 
-const PRESET_TOPICS = ["Viajes", "Trabajo", "Vida diaria", "Tecnología"];
+const PRESET_TOPICS = [
+  "Viaje a Tokio",
+  "Cocina japonesa",
+  "Entrevista Tech",
+  "Coches eléctricos",
+];
 
 export function ListeningModule() {
   const {
     profile,
-    isHydrated,
     soundEnabled,
     recordActivity,
     openTutorWithPrompt,
     setActiveLessonContext,
   } = useApp();
 
-  const [topic, setTopic] = useState("Viajes");
+  const [topic, setTopic] = useState("Viaje a Tokio");
   const [format, setFormat] = useState<"dialogue" | "monologue">("dialogue");
   const [lesson, setLesson] = useState<ListeningLesson | null>(null);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
 
   const [accent, setAccent] = useState<AccentType>("en-US");
   const [rate, setRate] = useState<SpeedRate>(1.0);
@@ -58,8 +68,18 @@ export function ListeningModule() {
   const [speechSupported, setSpeechSupported] = useState(true);
   const stopPlaybackRef = useRef<(() => void) | null>(null);
 
+  // Part 1: MCQ
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [completedSaved, setCompletedSaved] = useState(false);
+  const [mcqXpSaved, setMcqXpSaved] = useState(false);
+
+  // Part 2: Open written questions
+  const [openAnswers, setOpenAnswers] = useState<Record<string, string>>({});
+  const [evaluatingOpen, setEvaluatingOpen] = useState(false);
+  const [openEval, setOpenEval] = useState<OpenExamEvaluation | null>(null);
+  const [openEvalError, setOpenEvalError] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
 
   const stopAudio = useCallback(() => {
     if (stopPlaybackRef.current) {
@@ -75,18 +95,23 @@ export function ListeningModule() {
     setSpeechSupported(isSpeechSupported());
     return () => {
       stopAllSpeech();
+      setActiveLessonContext(null);
     };
-  }, []);
+  }, [setActiveLessonContext]);
 
   const loadLesson = useCallback(
     async (selectedTopic: string, selectedFormat: "dialogue" | "monologue") => {
       stopAudio();
       setLoading(true);
-      setErrorMsg(null);
+      setErrorState(null);
       setCurrentLineIdx(0);
       setAnswers({});
-      setCompletedSaved(false);
+      setMcqXpSaved(false);
+      setOpenAnswers({});
+      setOpenEval(null);
+      setOpenEvalError(null);
       setShowTranscript(false);
+
       try {
         const data = await generateLessonClient({
           type: "listening",
@@ -94,36 +119,29 @@ export function ListeningModule() {
           topic: selectedTopic,
           format: selectedFormat,
         });
-        if (data.error) {
-          setErrorMsg(data.error);
-        } else if (data.lesson && "lines" in data.lesson) {
-          setTopic(data.lesson.topic || selectedTopic);
-          setLesson(data.lesson);
-          setActiveLessonContext(
-            `Listening (${data.lesson.level}): "${data.lesson.title}". Contexto: ${data.lesson.contextEs}`
-          );
-        } else {
-          setErrorMsg("No se pudo generar el audio.");
+        if (data.error || !data.lesson || !("lines" in data.lesson)) {
+          setErrorState({
+            message:
+              data.error || "No se pudo generar el audio. Pulsa Reintentar.",
+            retryAfterSec: data.retryAfterSec,
+          });
+          return;
         }
+        setTopic(data.lesson.topic || selectedTopic);
+        setLesson(data.lesson);
+        setActiveLessonContext(
+          `Listening (${data.lesson.level}): "${data.lesson.title}". Contexto: ${data.lesson.contextEs}`
+        );
       } catch {
-        setErrorMsg("Error de conexión al generar el audio.");
+        setErrorState({
+          message: "Error de conexión al generar el audio.",
+        });
       } finally {
         setLoading(false);
       }
     },
     [profile.level, setActiveLessonContext, stopAudio]
   );
-
-  useEffect(() => {
-    if (isHydrated && !lesson) {
-      loadLesson(topic, format);
-    }
-    return () => {
-      stopAudio();
-      setActiveLessonContext(null);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated, profile.level]);
 
   const startFromLine = (
     startIndex: number,
@@ -186,7 +204,7 @@ export function ListeningModule() {
     setAnswers(next);
 
     const finishedAll = Object.keys(next).length === lesson.questions.length;
-    if (finishedAll && !completedSaved) {
+    if (finishedAll && !mcqXpSaved) {
       playLevelComplete(soundEnabled);
       const correctCount = lesson.questions.filter(
         (q) => next[q.id] === q.correctIndex
@@ -194,11 +212,11 @@ export function ListeningModule() {
       const pct = Math.round((correctCount / lesson.questions.length) * 100);
       recordActivity({
         module: "listening",
-        title: `Listening: ${lesson.title}`,
+        title: `Listening (Test): ${lesson.title}`,
         score: pct,
         xpEarned: 25 + correctCount * 5,
       });
-      setCompletedSaved(true);
+      setMcqXpSaved(true);
     } else if (isCorrect) {
       playSuccessChime(soundEnabled);
     } else {
@@ -206,7 +224,65 @@ export function ListeningModule() {
     }
   };
 
-  const levelInfo = CEFR_INFO[profile.level];
+  const handleEvaluateOpen = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!lesson || evaluatingOpen) return;
+
+    const items = (lesson.openQuestions || [])
+      .map((oq) => ({
+        id: oq.id,
+        question: oq.question,
+        userAnswer: (openAnswers[oq.id] || "").trim(),
+      }))
+      .filter((i) => i.userAnswer.length > 0);
+
+    if (items.length === 0) {
+      setOpenEvalError({
+        message: "Escribe tu respuesta en inglés en al menos una pregunta.",
+      });
+      return;
+    }
+
+    setEvaluatingOpen(true);
+    setOpenEvalError(null);
+
+    try {
+      const data = await evaluateExamClient({
+        module: "listening",
+        level: profile.level,
+        sourceTitle: lesson.title,
+        sourceText: lesson.lines.map((l) => `${l.speaker}: ${l.text}`).join("\n"),
+        items,
+      });
+
+      if (data.error || !data.evaluation) {
+        setOpenEvalError({
+          message:
+            data.error ||
+            "No se pudieron corregir tus respuestas. Pulsa Reintentar.",
+          retryAfterSec: data.retryAfterSec,
+        });
+        return;
+      }
+
+      setOpenEval(data.evaluation);
+      playLevelComplete(soundEnabled);
+      recordActivity({
+        module: "listening",
+        title: `Listening (Redacción): ${lesson.title}`,
+        score: Math.round(data.evaluation.overallScore * 10),
+        xpEarned: 25 + Math.round(data.evaluation.overallScore * 2),
+      });
+    } catch {
+      setOpenEvalError({
+        message: "Error de conexión al evaluar tus respuestas.",
+      });
+    } finally {
+      setEvaluatingOpen(false);
+    }
+  };
+
+  const levelInfo = CEFR_INFO[profile.level] || CEFR_INFO.A1;
   const answeredCount = Object.keys(answers).length;
   const totalQuestions = lesson?.questions.length || 0;
   const correctCount =
@@ -231,7 +307,7 @@ export function ListeningModule() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Listening Interactivo
+                  Listening Interactivo + Examen Completo
                 </h1>
                 <span
                   className={`rounded-md border px-2 py-0.5 text-xs font-bold ${levelInfo.badgeBg} ${levelInfo.badgeText} ${levelInfo.badgeBorder} dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300`}
@@ -240,8 +316,8 @@ export function ListeningModule() {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Audio nativo (Web Speech API) sobre cualquier tema, acento US/UK
-                y velocidad 0.8x / 1.0x
+                Audio generado por IA con voces US/UK, test auditivo y
+                preguntas abiertas corregidas
               </p>
             </div>
           </div>
@@ -258,7 +334,7 @@ export function ListeningModule() {
                   key={f.id}
                   onClick={() => {
                     setFormat(f.id);
-                    loadLesson(topic, f.id);
+                    if (lesson) loadLesson(topic, f.id);
                   }}
                   className={`rounded-lg px-3 py-1 transition ${
                     format === f.id
@@ -271,18 +347,20 @@ export function ListeningModule() {
               ))}
             </div>
 
-            <button
-              onClick={() => loadLesson(topic, format)}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              Regenerar
-            </button>
+            {lesson && (
+              <button
+                onClick={() => loadLesson(topic, format)}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                Nuevo audio
+              </button>
+            )}
           </div>
         </div>
 
@@ -290,8 +368,8 @@ export function ListeningModule() {
           currentTopic={topic}
           presets={PRESET_TOPICS}
           loading={loading}
-          placeholder="Tema libre para el audio (ej. Entrevista Tech, Viaje a Tokio, Deportes...)"
-          buttonLabel="Generar audio"
+          placeholder="Tema libre para el audio (ej. Viaje a Tokio, Cocina japonesa, Historia del cine...)"
+          buttonLabel="Generar audio con IA"
           onSelectTopic={(t) => {
             setTopic(t);
             loadLesson(t, format);
@@ -303,30 +381,43 @@ export function ListeningModule() {
         <div className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
           <AlertCircle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
           Tu navegador actual no soporta Web Speech API. Puedes activar la
-          transcripción para leer el diálogo y responder las preguntas.
+          transcripción para leer el guion y responder las preguntas.
         </div>
       )}
 
-      {errorMsg && !loading && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
-          <span className="flex items-center gap-2 font-semibold">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {errorMsg}
-          </span>
-          <button
-            onClick={() => loadLesson(topic, format)}
-            className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700"
-          >
-            Reintentar
-          </button>
-        </div>
+      {errorState && !loading && (
+        <AIErrorCard
+          message={errorState.message}
+          retryAfterSec={errorState.retryAfterSec}
+          onRetry={() => loadLesson(topic, format)}
+        />
       )}
 
       {loading && (
         <LessonSkeleton
-          title={`Preparando escena de audio para nivel ${profile.level}...`}
-          subtitle={`Tema: ${topic} (${format === "dialogue" ? "Diálogo" : "Monólogo"})`}
+          title={`Creando ${format === "dialogue" ? "diálogo" : "monólogo"} inédito sobre "${topic}"...`}
+          subtitle={`Calibrado al nivel ${profile.level} con examen auditivo completo`}
         />
+      )}
+
+      {!loading && !lesson && !errorState && (
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white/80 p-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
+          <Headphones className="mx-auto mb-3 h-10 w-10 text-sky-500" />
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            Elige un tema para generar tu escena de audio
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            La IA escribirá un guion realista sobre ese tema, podrás escucharlo
+            con voces US/UK y completar test + preguntas escritas.
+          </p>
+          <button
+            onClick={() => loadLesson(topic, format)}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-sky-700"
+          >
+            <Sparkles className="h-4 w-4" />
+            Generar audio sobre "{topic}"
+          </button>
+        </div>
       )}
 
       {!loading && lesson && (
@@ -513,14 +604,14 @@ export function ListeningModule() {
             </div>
           </div>
 
-          {/* Questions */}
+          {/* Exam Column: Part 1 MCQ + Part 2 Open Questions */}
           <div className="space-y-4 lg:col-span-6">
             <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-soft dark:border-slate-800 dark:bg-slate-900">
               <span className="text-sm font-bold text-slate-900 dark:text-white">
-                Preguntas de comprensión auditiva
+                Parte 1 · Test de comprensión auditiva
               </span>
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                {answeredCount}/{totalQuestions} respondidas
+                {answeredCount}/{totalQuestions}
               </span>
             </div>
 
@@ -596,22 +687,128 @@ export function ListeningModule() {
             })}
 
             {answeredCount === totalQuestions && totalQuestions > 0 && (
-              <div className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-600 to-indigo-600 p-5 text-white shadow-card">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-100">
-                  <Sparkles className="h-4 w-4" />
-                  Listening completado
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/80 p-4 text-xs text-sky-950 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+                <strong>Parte 1 completada:</strong> {correctCount} de{" "}
+                {totalQuestions} aciertos (+{25 + correctCount * 5} XP).
+              </div>
+            )}
+
+            {/* Part 2: Open Questions */}
+            {lesson.openQuestions?.length > 0 && (
+              <div className="space-y-4 pt-2">
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-soft dark:border-slate-800 dark:bg-slate-900">
+                  <span className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                    <PenLine className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    Parte 2 · Preguntas Abiertas (IA)
+                  </span>
+                  <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
+                    {lesson.openQuestions.length} redacciones
+                  </span>
                 </div>
-                <p className="mt-1 text-lg font-extrabold">
-                  Resultado: {correctCount} de {totalQuestions} aciertos (+
-                  {25 + correctCount * 5} XP)
-                </p>
-                <button
-                  onClick={() => loadLesson(topic, format)}
-                  className="mt-3 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-sky-700 transition hover:bg-sky-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Practicar otro audio
-                </button>
+
+                <form onSubmit={handleEvaluateOpen} className="space-y-4">
+                  {lesson.openQuestions.map((oq, idx) => {
+                    const val = openAnswers[oq.id] || "";
+                    const itemEval = openEval?.items.find(
+                      (it) => it.id === oq.id
+                    );
+
+                    return (
+                      <div
+                        key={oq.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          {idx + 1}. {oq.question}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          {oq.guidanceEs}
+                        </p>
+
+                        <textarea
+                          rows={3}
+                          value={val}
+                          onChange={(e) =>
+                            setOpenAnswers((prev) => ({
+                              ...prev,
+                              [oq.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Write your answer in English based on the audio..."
+                          className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 outline-none focus:border-sky-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        />
+
+                        {itemEval && (
+                          <div className="mt-3 space-y-2 rounded-xl border border-sky-200 bg-sky-50/50 p-3.5 text-xs dark:border-sky-900/70 dark:bg-sky-950/30">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                              <span className="text-sky-900 dark:text-sky-200">
+                                {itemEval.matchesSource
+                                  ? "Coherente con el audio"
+                                  : "Revisa la idea según lo escuchado"}
+                              </span>
+                              <span className="rounded-full bg-sky-600 px-2.5 py-0.5 text-white">
+                                {itemEval.score.toFixed(1)} / 10
+                              </span>
+                            </div>
+                            <p className="font-semibold text-emerald-800 dark:text-emerald-300">
+                              Corregida: "{itemEval.correctedAnswer}"
+                            </p>
+                            <p className="text-slate-700 dark:text-slate-300">
+                              {itemEval.feedbackEs}
+                            </p>
+                            {itemEval.improvedVersion && (
+                              <p className="italic text-sky-800 dark:text-sky-300">
+                                Versión más natural: "{itemEval.improvedVersion}"
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {openEvalError && (
+                    <AIErrorCard
+                      message={openEvalError.message}
+                      retryAfterSec={openEvalError.retryAfterSec}
+                      onRetry={() => handleEvaluateOpen()}
+                    />
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={evaluatingOpen}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-sky-700 disabled:opacity-50"
+                  >
+                    {evaluatingOpen ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Corrigiendo tus respuestas con IA...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4" />
+                        Corregir respuestas escritas con IA
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {openEval && (
+                  <div className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-600 to-indigo-600 p-5 text-white shadow-card">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-sky-100">
+                        Nota de Redacción (Parte 2)
+                      </span>
+                      <span className="text-xl font-black">
+                        {openEval.overallScore.toFixed(1)} / 10
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-sky-50">
+                      {openEval.summaryEs}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>

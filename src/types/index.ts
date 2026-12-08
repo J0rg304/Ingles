@@ -54,7 +54,14 @@ export type ThemeMode = "light" | "dark";
 
 export interface ActivityLog {
   id: string;
-  module: "reading" | "listening" | "writing" | "vocabulary" | "roleplay" | "placement";
+  module:
+    | "reading"
+    | "listening"
+    | "writing"
+    | "grammar"
+    | "vocabulary"
+    | "roleplay"
+    | "placement";
   title: string;
   score?: number;
   xpEarned: number;
@@ -86,6 +93,30 @@ export interface ComprehensionQuestion {
   optionExplanations?: string[];
 }
 
+export interface OpenQuestion {
+  id: string;
+  question: string;
+  guidanceEs: string;
+  minWords: number;
+}
+
+export interface OpenAnswerEvaluationItem {
+  id: string;
+  score: number;
+  matchesSource: boolean;
+  isGrammaticallyCorrect: boolean;
+  correctedAnswer: string;
+  improvedVersion: string;
+  feedbackEs: string;
+  grammarNotesEs: string[];
+}
+
+export interface OpenExamEvaluation {
+  overallScore: number;
+  summaryEs: string;
+  items: OpenAnswerEvaluationItem[];
+}
+
 export interface ReadingLesson {
   title: string;
   topic: string;
@@ -99,6 +130,7 @@ export interface ReadingLesson {
     example?: string;
   }[];
   questions: ComprehensionQuestion[];
+  openQuestions: OpenQuestion[];
 }
 
 export interface DialogueLine {
@@ -114,6 +146,7 @@ export interface ListeningLesson {
   contextEs: string;
   lines: DialogueLine[];
   questions: ComprehensionQuestion[];
+  openQuestions: OpenQuestion[];
 }
 
 export interface FlashcardItem {
@@ -142,6 +175,34 @@ export interface VocabularyLesson {
   grammarFocus: string;
   flashcards: FlashcardItem[];
   fillBlanks: FillBlankItem[];
+  sentencePrompts: {
+    id: string;
+    targetWord: string;
+    meaningEs: string;
+    promptEs: string;
+  }[];
+}
+
+export interface GrammarLesson {
+  title: string;
+  grammarPoint: string;
+  topic: string;
+  level: CEFRLevel;
+  explanationEs: string;
+  structureFormula: string;
+  examples: {
+    en: string;
+    es: string;
+    highlight: string;
+  }[];
+  mcqQuestions: ComprehensionQuestion[];
+  transformTasks: {
+    id: string;
+    instructionEn: string;
+    instructionEs: string;
+    sourceSentence?: string;
+    targetGrammar: string;
+  }[];
 }
 
 export type RoleplayScenarioId =
@@ -209,6 +270,12 @@ export interface WritingEvaluation {
   };
   correctedSegments: WritingDiffSegment[];
   correctedText: string;
+  sentenceCorrections?: {
+    original: string;
+    corrected: string;
+    isCorrect: boolean;
+    noteEs: string;
+  }[];
   errors: WritingErrorItem[];
   nativeRewrite: string;
   strengthsEs: string[];

@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  AlertCircle,
   Bookmark,
   BookmarkCheck,
   BookOpen,
@@ -10,27 +9,34 @@ import {
   Clock,
   Loader2,
   MessageCircleQuestion,
+  PenLine,
   RefreshCw,
+  Send,
   Sparkles,
   Square,
   Volume2,
   XCircle,
 } from "lucide-react";
+import { AIErrorCard } from "@/components/shared/AIErrorCard";
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
-import { generateLessonClient } from "@/lib/client-api";
+import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import { speakText, stopAllSpeech } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
-import { ReadingLesson } from "@/types";
+import { OpenExamEvaluation, ReadingLesson } from "@/types";
 
-const PRESET_TOPICS = ["Tecnología", "Viajes", "Negocios", "Cultura"];
+const PRESET_TOPICS = [
+  "La historia de los videojuegos",
+  "Cocina japonesa",
+  "Coches eléctricos",
+  "Viaje a Tokio",
+];
 
 export function ReadingModule() {
   const {
     profile,
-    isHydrated,
     soundEnabled,
     recordActivity,
     toggleSaveWord,
@@ -39,58 +45,76 @@ export function ReadingModule() {
     setActiveLessonContext,
   } = useApp();
 
-  const [topic, setTopic] = useState("Tecnología");
+  const [topic, setTopic] = useState("La historia de los videojuegos");
   const [lesson, setLesson] = useState<ReadingLesson | null>(null);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
   const [speakingFull, setSpeakingFull] = useState(false);
+
+  // Part 1: MCQ
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [completedSaved, setCompletedSaved] = useState(false);
+  const [mcqXpSaved, setMcqXpSaved] = useState(false);
+
+  // Part 2: Open written questions
+  const [openAnswers, setOpenAnswers] = useState<Record<string, string>>({});
+  const [evaluatingOpen, setEvaluatingOpen] = useState(false);
+  const [openEval, setOpenEval] = useState<OpenExamEvaluation | null>(null);
+  const [openEvalError, setOpenEvalError] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      stopAllSpeech();
+      setActiveLessonContext(null);
+    };
+  }, [setActiveLessonContext]);
 
   const loadLesson = useCallback(
     async (selectedTopic: string) => {
       stopAllSpeech();
       setSpeakingFull(false);
       setLoading(true);
-      setErrorMsg(null);
+      setErrorState(null);
       setAnswers({});
-      setCompletedSaved(false);
+      setMcqXpSaved(false);
+      setOpenAnswers({});
+      setOpenEval(null);
+      setOpenEvalError(null);
+
       try {
         const data = await generateLessonClient({
           type: "reading",
           level: profile.level,
           topic: selectedTopic,
         });
-        if (data.error) {
-          setErrorMsg(data.error);
-        } else if (data.lesson && "paragraphs" in data.lesson) {
-          setTopic(data.lesson.topic || selectedTopic);
-          setLesson(data.lesson);
-          setActiveLessonContext(
-            `Reading (${data.lesson.level}): "${data.lesson.title}". Texto: ${data.lesson.paragraphs[0]?.slice(0, 140)}...`
-          );
-        } else {
-          setErrorMsg("No se pudo cargar la lectura. Inténtalo de nuevo.");
+        if (data.error || !data.lesson || !("paragraphs" in data.lesson)) {
+          setErrorState({
+            message:
+              data.error || "No se pudo generar la lectura. Pulsa Reintentar.",
+            retryAfterSec: data.retryAfterSec,
+          });
+          return;
         }
+        setTopic(data.lesson.topic || selectedTopic);
+        setLesson(data.lesson);
+        setActiveLessonContext(
+          `Reading (${data.lesson.level}): "${data.lesson.title}". Texto: ${data.lesson.paragraphs[0]?.slice(0, 140)}...`
+        );
       } catch {
-        setErrorMsg("Error de conexión al generar la lectura.");
+        setErrorState({
+          message: "Error de conexión al generar la lectura.",
+        });
       } finally {
         setLoading(false);
       }
     },
     [profile.level, setActiveLessonContext]
   );
-
-  useEffect(() => {
-    if (isHydrated && !lesson) {
-      loadLesson(topic);
-    }
-    return () => {
-      stopAllSpeech();
-      setActiveLessonContext(null);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated, profile.level]);
 
   const handleSelectAnswer = (questionId: string, optionIdx: number) => {
     if (answers[questionId] !== undefined || !lesson) return;
@@ -101,20 +125,19 @@ export function ReadingModule() {
     setAnswers(next);
 
     const finishedAll = Object.keys(next).length === lesson.questions.length;
-    if (finishedAll && !completedSaved) {
+    if (finishedAll && !mcqXpSaved) {
       playLevelComplete(soundEnabled);
       const correctCount = lesson.questions.filter(
         (q) => next[q.id] === q.correctIndex
       ).length;
       const pct = Math.round((correctCount / lesson.questions.length) * 100);
-      const xp = 25 + correctCount * 5;
       recordActivity({
         module: "reading",
-        title: `Reading: ${lesson.title}`,
+        title: `Reading (Test): ${lesson.title}`,
         score: pct,
-        xpEarned: xp,
+        xpEarned: 25 + correctCount * 5,
       });
-      setCompletedSaved(true);
+      setMcqXpSaved(true);
     } else if (isCorrect) {
       playSuccessChime(soundEnabled);
     } else {
@@ -122,7 +145,65 @@ export function ReadingModule() {
     }
   };
 
-  const levelInfo = CEFR_INFO[profile.level];
+  const handleEvaluateOpen = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!lesson || evaluatingOpen) return;
+
+    const items = (lesson.openQuestions || [])
+      .map((oq) => ({
+        id: oq.id,
+        question: oq.question,
+        userAnswer: (openAnswers[oq.id] || "").trim(),
+      }))
+      .filter((i) => i.userAnswer.length > 0);
+
+    if (items.length === 0) {
+      setOpenEvalError({
+        message: "Escribe tu respuesta en inglés en al menos una pregunta.",
+      });
+      return;
+    }
+
+    setEvaluatingOpen(true);
+    setOpenEvalError(null);
+
+    try {
+      const data = await evaluateExamClient({
+        module: "reading",
+        level: profile.level,
+        sourceTitle: lesson.title,
+        sourceText: lesson.paragraphs.join("\n\n"),
+        items,
+      });
+
+      if (data.error || !data.evaluation) {
+        setOpenEvalError({
+          message:
+            data.error ||
+            "No se pudieron corregir tus respuestas escritas. Pulsa Reintentar.",
+          retryAfterSec: data.retryAfterSec,
+        });
+        return;
+      }
+
+      setOpenEval(data.evaluation);
+      playLevelComplete(soundEnabled);
+      recordActivity({
+        module: "reading",
+        title: `Reading (Redacción): ${lesson.title}`,
+        score: Math.round(data.evaluation.overallScore * 10),
+        xpEarned: 25 + Math.round(data.evaluation.overallScore * 2),
+      });
+    } catch {
+      setOpenEvalError({
+        message: "Error de conexión al evaluar tus respuestas.",
+      });
+    } finally {
+      setEvaluatingOpen(false);
+    }
+  };
+
+  const levelInfo = CEFR_INFO[profile.level] || CEFR_INFO.A1;
   const answeredCount = Object.keys(answers).length;
   const totalQuestions = lesson?.questions.length || 0;
   const correctCount =
@@ -141,7 +222,7 @@ export function ReadingModule() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Reading Adaptativo
+                  Reading Adaptativo + Examen Completo
                 </h1>
                 <span
                   className={`rounded-md border px-2 py-0.5 text-xs font-bold ${levelInfo.badgeBg} ${levelInfo.badgeText} ${levelInfo.badgeBorder} dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300`}
@@ -150,32 +231,34 @@ export function ReadingModule() {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Elige o escribe cualquier tema para generar una lectura calibrada
-                a tu nivel
+                Texto inédito generado por IA sobre tu tema + test + preguntas
+                abiertas corregidas por IA
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => loadLesson(topic)}
-            disabled={loading}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-            Regenerar texto
-          </button>
+          {lesson && (
+            <button
+              onClick={() => loadLesson(topic)}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Generar texto nuevo
+            </button>
+          )}
         </div>
 
         <TopicSelector
           currentTopic={topic}
           presets={PRESET_TOPICS}
           loading={loading}
-          placeholder="Tema libre para tu lectura (ej. Inteligencia Artificial, Viaje a Tokio, Fútbol...)"
-          buttonLabel="Generar lectura"
+          placeholder="Escribe cualquier tema (ej. La historia de los videojuegos, Cocina japonesa, Coches eléctricos...)"
+          buttonLabel="Generar lectura con IA"
           onSelectTopic={(t) => {
             setTopic(t);
             loadLesson(t);
@@ -183,26 +266,39 @@ export function ReadingModule() {
         />
       </div>
 
-      {errorMsg && !loading && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
-          <span className="flex items-center gap-2 font-semibold">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {errorMsg}
-          </span>
-          <button
-            onClick={() => loadLesson(topic)}
-            className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700"
-          >
-            Reintentar
-          </button>
-        </div>
+      {errorState && !loading && (
+        <AIErrorCard
+          message={errorState.message}
+          retryAfterSec={errorState.retryAfterSec}
+          onRetry={() => loadLesson(topic)}
+        />
       )}
 
       {loading && (
         <LessonSkeleton
-          title={`Redactando texto adaptado a nivel ${profile.level}...`}
-          subtitle={`Tema: ${topic}`}
+          title={`La IA está escribiendo una lectura nueva sobre "${topic}"...`}
+          subtitle={`Calibrando nivel ${profile.level}, vocabulario clave y examen completo`}
         />
+      )}
+
+      {!loading && !lesson && !errorState && (
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white/80 p-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
+          <BookOpen className="mx-auto mb-3 h-10 w-10 text-emerald-500" />
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            Escribe un tema o elige una sugerencia arriba
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Cada lectura es generada desde cero por la IA con 4 preguntas tipo
+            test y 2 preguntas abiertas donde evaluará tu redacción en inglés.
+          </p>
+          <button
+            onClick={() => loadLesson(topic)}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+          >
+            <Sparkles className="h-4 w-4" />
+            Generar sobre "{topic}"
+          </button>
+        </div>
       )}
 
       {!loading && lesson && (
@@ -238,7 +334,6 @@ export function ReadingModule() {
               ))}
             </div>
 
-            {/* Key Vocabulary */}
             {lesson.keyVocabulary.length > 0 && (
               <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/50">
                 <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -352,14 +447,14 @@ export function ReadingModule() {
             </div>
           </article>
 
-          {/* Comprehension Questions Column */}
+          {/* Exam Column: Part 1 MCQ + Part 2 Open Questions */}
           <section className="space-y-4 lg:col-span-5">
             <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-soft dark:border-slate-800 dark:bg-slate-900">
               <span className="text-sm font-bold text-slate-900 dark:text-white">
-                Comprensión lectora
+                Parte 1 · Preguntas Tipo Test
               </span>
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                {answeredCount}/{totalQuestions} respondidas
+                {answeredCount}/{totalQuestions}
               </span>
             </div>
 
@@ -440,22 +535,132 @@ export function ReadingModule() {
             })}
 
             {answeredCount === totalQuestions && totalQuestions > 0 && (
-              <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-600 to-violet-600 p-5 text-white shadow-card">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-100">
-                  <Sparkles className="h-4 w-4" />
-                  Lectura completada
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <strong>Parte 1 completada:</strong> {correctCount} de{" "}
+                {totalQuestions} aciertos (+{25 + correctCount * 5} XP). ¡Ahora
+                practica expresándote en la Parte 2!
+              </div>
+            )}
+
+            {/* Part 2: Open Questions */}
+            {lesson.openQuestions?.length > 0 && (
+              <div className="space-y-4 pt-2">
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-soft dark:border-slate-800 dark:bg-slate-900">
+                  <span className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                    <PenLine className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    Parte 2 · Preguntas Abiertas (IA)
+                  </span>
+                  <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                    {lesson.openQuestions.length} redacciones
+                  </span>
                 </div>
-                <p className="mt-1 text-lg font-extrabold">
-                  Resultado: {correctCount} de {totalQuestions} aciertos (+
-                  {25 + correctCount * 5} XP)
-                </p>
-                <button
-                  onClick={() => loadLesson(topic)}
-                  className="mt-3 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Generar otro texto
-                </button>
+
+                <form onSubmit={handleEvaluateOpen} className="space-y-4">
+                  {lesson.openQuestions.map((oq, idx) => {
+                    const val = openAnswers[oq.id] || "";
+                    const words = val.trim().split(/\s+/).filter(Boolean).length;
+                    const itemEval = openEval?.items.find(
+                      (it) => it.id === oq.id
+                    );
+
+                    return (
+                      <div
+                        key={oq.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          {idx + 1}. {oq.question}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          {oq.guidanceEs} (mín. {oq.minWords} palabras · llevas{" "}
+                          {words})
+                        </p>
+
+                        <textarea
+                          rows={3}
+                          value={val}
+                          onChange={(e) =>
+                            setOpenAnswers((prev) => ({
+                              ...prev,
+                              [oq.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Write your answer in English in your own words..."
+                          className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        />
+
+                        {itemEval && (
+                          <div className="mt-3 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs dark:border-indigo-900/70 dark:bg-indigo-950/30">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                              <span className="text-indigo-900 dark:text-indigo-200">
+                                {itemEval.matchesSource
+                                  ? "Coherente con la lectura"
+                                  : "Revisa la idea respecto al texto"}
+                              </span>
+                              <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-white">
+                                {itemEval.score.toFixed(1)} / 10
+                              </span>
+                            </div>
+
+                            <p className="font-semibold text-emerald-800 dark:text-emerald-300">
+                              Corregida: "{itemEval.correctedAnswer}"
+                            </p>
+                            <p className="text-slate-700 dark:text-slate-300">
+                              {itemEval.feedbackEs}
+                            </p>
+                            {itemEval.improvedVersion && (
+                              <p className="italic text-indigo-800 dark:text-indigo-300">
+                                Versión más natural: "{itemEval.improvedVersion}"
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {openEvalError && (
+                    <AIErrorCard
+                      message={openEvalError.message}
+                      retryAfterSec={openEvalError.retryAfterSec}
+                      onRetry={() => handleEvaluateOpen()}
+                    />
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={evaluatingOpen}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {evaluatingOpen ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Corrigiendo tus respuestas con IA...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4" />
+                        Corregir respuestas escritas con IA
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {openEval && (
+                  <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-600 to-violet-600 p-5 text-white shadow-card">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-100">
+                        Nota de Redacción (Parte 2)
+                      </span>
+                      <span className="text-xl font-black">
+                        {openEval.overallScore.toFixed(1)} / 10
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-indigo-50">
+                      {openEval.summaryEs}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </section>

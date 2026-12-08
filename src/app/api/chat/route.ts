@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateStructuredJSON, generateTextResponse } from "@/lib/ai";
-import {
-  generateDemoRoleplayTurn,
-  generateDemoTutorResponse,
-} from "@/lib/fallback-data";
 import { buildRoleplayPrompt, buildTutorPrompt } from "@/lib/prompts";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
@@ -14,7 +10,10 @@ import {
   TutorMessage,
 } from "@/types";
 
+export const dynamic = "force-dynamic";
+
 const VALID_LEVELS: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
 export async function POST(req: NextRequest) {
   const limit = checkRateLimit(req);
@@ -47,7 +46,7 @@ export async function POST(req: NextRequest) {
     if (!message) {
       return NextResponse.json(
         { error: "El mensaje no puede estar vacío." },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -67,27 +66,26 @@ export async function POST(req: NextRequest) {
       );
 
       if (!aiResp.data || !aiResp.data.reply || !aiResp.data.feedback) {
-        const demo = generateDemoRoleplayTurn(
-          scenario,
-          level,
-          history,
-          message,
-          customScenario?.topic
+        const status = aiResp.retryAfterSec ? 429 : 503;
+        return NextResponse.json(
+          {
+            error:
+              aiResp.error ||
+              "La IA está ocupada en este momento. Intenta reenviar tu mensaje.",
+            retryAfterSec: aiResp.retryAfterSec || 10,
+          },
+          { status, headers: NO_STORE_HEADERS }
         );
-        return NextResponse.json({
-          reply: demo.reply,
-          feedback: demo.feedback,
-          provider: "local-fallback",
-          fallbackUsed: true,
-        });
       }
 
-      return NextResponse.json({
-        reply: aiResp.data.reply,
-        feedback: aiResp.data.feedback,
-        provider: aiResp.provider,
-        fallbackUsed: false,
-      });
+      return NextResponse.json(
+        {
+          reply: aiResp.data.reply,
+          feedback: aiResp.data.feedback,
+          provider: aiResp.provider,
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     // Tutor mode ("Pregúntale al Profe")
@@ -105,22 +103,29 @@ export async function POST(req: NextRequest) {
     );
 
     if (!aiResp.text) {
-      return NextResponse.json({
-        reply: generateDemoTutorResponse(message, level, body?.pageContext),
-        provider: "local-fallback",
-        fallbackUsed: true,
-      });
+      const status = aiResp.retryAfterSec ? 429 : 503;
+      return NextResponse.json(
+        {
+          error:
+            aiResp.error ||
+            "El Profe IA está ocupado un momento. Inténtalo de nuevo en unos segundos.",
+          retryAfterSec: aiResp.retryAfterSec || 10,
+        },
+        { status, headers: NO_STORE_HEADERS }
+      );
     }
 
-    return NextResponse.json({
-      reply: aiResp.text,
-      provider: aiResp.provider,
-      fallbackUsed: false,
-    });
+    return NextResponse.json(
+      {
+        reply: aiResp.text,
+        provider: aiResp.provider,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch {
     return NextResponse.json(
       { error: "Ocurrió un error al procesar tu mensaje." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 }

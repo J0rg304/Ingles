@@ -12,18 +12,21 @@ import {
   Loader2,
   Mic,
   MicOff,
+  PenLine,
   RefreshCw,
   RotateCw,
   Search,
+  Send,
   Sparkles,
   Trash2,
   Volume2,
   XCircle,
 } from "lucide-react";
+import { AIErrorCard } from "@/components/shared/AIErrorCard";
 import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
-import { generateLessonClient } from "@/lib/client-api";
+import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import { speakText } from "@/lib/speech";
 import {
@@ -32,14 +35,18 @@ import {
   startListening,
 } from "@/lib/speech-recognition";
 import { CEFR_INFO, exportVocabularyToCSV } from "@/lib/storage";
-import { VocabularyLesson } from "@/types";
+import { OpenExamEvaluation, VocabularyLesson } from "@/types";
 
-const PRESET_TOPICS = ["Trabajo", "Viajes", "Tecnología", "Vida diaria"];
+const PRESET_TOPICS = [
+  "Entrevista Tech",
+  "Cocina japonesa",
+  "Coches eléctricos",
+  "Viaje a Tokio",
+];
 
 export function VocabularyModule() {
   const {
     profile,
-    isHydrated,
     soundEnabled,
     recordActivity,
     toggleSaveWord,
@@ -49,12 +56,16 @@ export function VocabularyModule() {
     setActiveLessonContext,
   } = useApp();
 
-  const [tab, setTab] = useState<"flashcards" | "fillblanks" | "bank">(
-    "flashcards"
-  );
-  const [topic, setTopic] = useState("Trabajo");
+  const [tab, setTab] = useState<
+    "flashcards" | "fillblanks" | "sentences" | "bank"
+  >("flashcards");
+  const [topic, setTopic] = useState("Entrevista Tech");
   const [lesson, setLesson] = useState<VocabularyLesson | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorState, setErrorState] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
 
   // Flashcards state
   const [cardIndex, setCardIndex] = useState(0);
@@ -77,6 +88,19 @@ export function VocabularyModule() {
   );
   const [fillXpAwarded, setFillXpAwarded] = useState(false);
 
+  // Sentence writing test (AI evaluated)
+  const [sentenceInputs, setSentenceInputs] = useState<Record<string, string>>(
+    {}
+  );
+  const [evaluatingSentences, setEvaluatingSentences] = useState(false);
+  const [sentenceEval, setSentenceEval] = useState<OpenExamEvaluation | null>(
+    null
+  );
+  const [sentenceEvalError, setSentenceEvalError] = useState<{
+    message: string;
+    retryAfterSec?: number;
+  } | null>(null);
+
   // Bank filter state
   const [bankSearch, setBankSearch] = useState("");
   const [bankFilter, setBankFilter] = useState<"all" | "pending" | "mastered">(
@@ -87,18 +111,23 @@ export function VocabularyModule() {
     setSttSupported(isSpeechRecognitionSupported());
     return () => {
       stopMicRef.current?.();
+      setActiveLessonContext(null);
     };
-  }, []);
+  }, [setActiveLessonContext]);
 
   const loadLesson = useCallback(
     async (selectedTopic: string) => {
       setLoading(true);
+      setErrorState(null);
       setCardIndex(0);
       setFlipped(false);
       setSpokenResult(null);
       setBlankInputs({});
       setCheckedBlanks({});
       setFillXpAwarded(false);
+      setSentenceInputs({});
+      setSentenceEval(null);
+      setSentenceEvalError(null);
 
       try {
         const data = await generateLessonClient({
@@ -106,27 +135,30 @@ export function VocabularyModule() {
           level: profile.level,
           topic: selectedTopic,
         });
-        if (data.lesson && "flashcards" in data.lesson) {
-          setTopic(data.lesson.topic || selectedTopic);
-          setLesson(data.lesson);
-          setActiveLessonContext(
-            `Vocabulario (${data.lesson.level}): ${data.lesson.topic} — ${data.lesson.grammarFocus}`
-          );
+        if (data.error || !data.lesson || !("flashcards" in data.lesson)) {
+          setErrorState({
+            message:
+              data.error ||
+              "No se pudo generar el vocabulario. Pulsa Reintentar.",
+            retryAfterSec: data.retryAfterSec,
+          });
+          return;
         }
+        setTopic(data.lesson.topic || selectedTopic);
+        setLesson(data.lesson);
+        setActiveLessonContext(
+          `Vocabulario (${data.lesson.level}): ${data.lesson.topic} — ${data.lesson.grammarFocus}`
+        );
+      } catch {
+        setErrorState({
+          message: "Error de conexión al generar el vocabulario.",
+        });
       } finally {
         setLoading(false);
       }
     },
     [profile.level, setActiveLessonContext]
   );
-
-  useEffect(() => {
-    if (isHydrated && !lesson) {
-      loadLesson(topic);
-    }
-    return () => setActiveLessonContext(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated, profile.level]);
 
   const currentCard = lesson?.flashcards[cardIndex];
 
@@ -186,7 +218,7 @@ export function VocabularyModule() {
       const pct = Math.round((correctCount / lesson.fillBlanks.length) * 100);
       recordActivity({
         module: "vocabulary",
-        title: `Vocabulario & Gramática: ${lesson.topic}`,
+        title: `Vocabulario: ${lesson.topic}`,
         score: pct,
         xpEarned: 20 + correctCount * 5,
       });
@@ -195,6 +227,67 @@ export function VocabularyModule() {
       playSuccessChime(soundEnabled);
     } else {
       playErrorTone(soundEnabled);
+    }
+  };
+
+  const handleEvaluateSentences = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!lesson || evaluatingSentences) return;
+
+    const items = (lesson.sentencePrompts || [])
+      .map((sp) => ({
+        id: sp.id,
+        question: sp.promptEs,
+        userAnswer: (sentenceInputs[sp.id] || "").trim(),
+        targetRule: `Use "${sp.targetWord}" (${sp.meaningEs}) naturally in English`,
+      }))
+      .filter((i) => i.userAnswer.length > 0);
+
+    if (items.length === 0) {
+      setSentenceEvalError({
+        message: "Escribe al menos una frase en inglés antes de corregir.",
+      });
+      return;
+    }
+
+    setEvaluatingSentences(true);
+    setSentenceEvalError(null);
+
+    try {
+      const data = await evaluateExamClient({
+        module: "vocabulary",
+        level: profile.level,
+        sourceTitle: lesson.topic,
+        sourceText: lesson.flashcards
+          .map((fc) => `${fc.word}: ${fc.definitionEn} (${fc.definitionEs})`)
+          .join("\n"),
+        items,
+      });
+
+      if (data.error || !data.evaluation) {
+        setSentenceEvalError({
+          message:
+            data.error ||
+            "No se pudieron corregir tus frases. Pulsa Reintentar.",
+          retryAfterSec: data.retryAfterSec,
+        });
+        return;
+      }
+
+      setSentenceEval(data.evaluation);
+      playLevelComplete(soundEnabled);
+      recordActivity({
+        module: "vocabulary",
+        title: `Vocabulario (Frases IA): ${lesson.topic}`,
+        score: Math.round(data.evaluation.overallScore * 10),
+        xpEarned: 25 + Math.round(data.evaluation.overallScore * 2),
+      });
+    } catch {
+      setSentenceEvalError({
+        message: "Error de conexión al evaluar tus frases.",
+      });
+    } finally {
+      setEvaluatingSentences(false);
     }
   };
 
@@ -225,7 +318,7 @@ export function VocabularyModule() {
     });
   }, [profile.savedVocabulary, bankSearch, bankFilter]);
 
-  const levelInfo = CEFR_INFO[profile.level];
+  const levelInfo = CEFR_INFO[profile.level] || CEFR_INFO.A1;
   const fillCorrectCount =
     lesson?.fillBlanks.filter(
       (b) =>
@@ -246,7 +339,7 @@ export function VocabularyModule() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Vocabulario & Gramática
+                  Vocabulario + Práctica Escrita IA
                 </h1>
                 <span
                   className={`rounded-md border px-2 py-0.5 text-xs font-bold ${levelInfo.badgeBg} ${levelInfo.badgeText} ${levelInfo.badgeBorder} dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300`}
@@ -256,17 +349,18 @@ export function VocabularyModule() {
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lesson?.grammarFocus ||
-                  "Flashcards con audio y pronunciación, ejercicios y banco exportable"}
+                  "Flashcards nuevas con STT, huecos, frases corregidas por IA y banco CSV"}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold dark:border-slate-700 dark:bg-slate-800">
+            <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold dark:border-slate-700 dark:bg-slate-800">
               {(
                 [
                   { id: "flashcards", label: "Flashcards" },
-                  { id: "fillblanks", label: "Rellenar huecos" },
+                  { id: "fillblanks", label: "Huecos" },
+                  { id: "sentences", label: "Crear frases (IA)" },
                   {
                     id: "bank",
                     label: `Banco (${profile.savedVocabulary.length})`,
@@ -276,7 +370,7 @@ export function VocabularyModule() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`rounded-lg px-3 py-1.5 transition ${
+                  className={`rounded-lg px-2.5 py-1.5 transition ${
                     tab === item.id
                       ? "bg-white text-violet-700 shadow-xs dark:bg-slate-700 dark:text-violet-300"
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
@@ -287,18 +381,20 @@ export function VocabularyModule() {
               ))}
             </div>
 
-            <button
-              onClick={() => loadLesson(topic)}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              Nuevo set
-            </button>
+            {lesson && (
+              <button
+                onClick={() => loadLesson(topic)}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                Nuevo set
+              </button>
+            )}
           </div>
         </div>
 
@@ -307,8 +403,8 @@ export function VocabularyModule() {
             currentTopic={topic}
             presets={PRESET_TOPICS}
             loading={loading}
-            placeholder="Tema libre para vocabulario (ej. Entrevista Tech, Cocina, Startups...)"
-            buttonLabel="Generar vocabulario"
+            placeholder="Tema libre para vocabulario (ej. Cocina japonesa, Entrevista Tech, Fútbol...)"
+            buttonLabel="Generar vocabulario con IA"
             onSelectTopic={(t) => {
               setTopic(t);
               loadLesson(t);
@@ -317,11 +413,39 @@ export function VocabularyModule() {
         )}
       </div>
 
+      {errorState && !loading && tab !== "bank" && (
+        <AIErrorCard
+          message={errorState.message}
+          retryAfterSec={errorState.retryAfterSec}
+          onRetry={() => loadLesson(topic)}
+        />
+      )}
+
       {loading && tab !== "bank" && (
         <LessonSkeleton
-          title={`Creando tarjetas y ejercicios para nivel ${profile.level}...`}
-          subtitle={`Tema: ${topic}`}
+          title={`Creando vocabulario inédito sobre "${topic}"...`}
+          subtitle={`Generando 6 flashcards, huecos y retos de frases para nivel ${profile.level}`}
         />
+      )}
+
+      {!loading && !lesson && !errorState && tab !== "bank" && (
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white/80 p-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
+          <Brain className="mx-auto mb-3 h-10 w-10 text-violet-500" />
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            Elige un tema para generar palabras nuevas con IA
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Obtendrás flashcards con audio y práctica de pronunciación, huecos y
+            un mini-test donde crearás tus propias frases corregidas por la IA.
+          </p>
+          <button
+            onClick={() => loadLesson(topic)}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700"
+          >
+            <Sparkles className="h-4 w-4" />
+            Generar sobre "{topic}"
+          </button>
+        </div>
       )}
 
       {/* TAB 1: FLASHCARDS */}
@@ -363,7 +487,6 @@ export function VocabularyModule() {
             </button>
           </div>
 
-          {/* 3D Flip Card */}
           <div
             className="perspective cursor-pointer"
             onClick={() => setFlipped((f) => !f)}
@@ -373,7 +496,6 @@ export function VocabularyModule() {
                 flipped ? "rotate-y-180" : ""
               }`}
             >
-              {/* Front */}
               <div className="backface-hidden absolute inset-0 flex flex-col items-center justify-center rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-card dark:border-slate-800 dark:bg-slate-900">
                 <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-violet-700 dark:bg-violet-950/80 dark:text-violet-300">
                   {currentCard.partOfSpeech}
@@ -415,7 +537,7 @@ export function VocabularyModule() {
                       }
                       className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
                         listeningPronunciation
-                          ? "border-rose-400 bg-rose-50 text-rose-700 animate-pulse dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                          ? "animate-pulse border-rose-400 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300"
                           : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
                       }`}
                     >
@@ -454,7 +576,6 @@ export function VocabularyModule() {
                 </span>
               </div>
 
-              {/* Back */}
               <div className="backface-hidden rotate-y-180 absolute inset-0 flex flex-col justify-between rounded-3xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-indigo-50/50 p-7 shadow-card dark:border-violet-800/70 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/50">
                 <div>
                   <div className="flex items-center justify-between">
@@ -509,7 +630,6 @@ export function VocabularyModule() {
             </div>
           </div>
 
-          {/* Navigation */}
           <div className="flex items-center justify-between gap-3">
             <button
               onClick={() => {
@@ -559,10 +679,10 @@ export function VocabularyModule() {
               </button>
             ) : (
               <button
-                onClick={() => setTab("fillblanks")}
+                onClick={() => setTab("sentences")}
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700"
               >
-                Ir a ejercicios
+                Crear frases (IA)
                 <ArrowRight className="h-4 w-4" />
               </button>
             )}
@@ -575,7 +695,7 @@ export function VocabularyModule() {
         <div className="mx-auto max-w-3xl space-y-4">
           <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-soft dark:border-slate-800 dark:bg-slate-900">
             <span className="text-sm font-bold text-slate-900 dark:text-white">
-              Completa los huecos (Fill-in-the-Blanks)
+              Completa los huecos
             </span>
             <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-700 dark:bg-violet-950/70 dark:text-violet-300">
               {Object.keys(checkedBlanks).length}/{lesson.fillBlanks.length}{" "}
@@ -697,7 +817,124 @@ export function VocabularyModule() {
         </div>
       )}
 
-      {/* TAB 3: VOCABULARY BANK */}
+      {/* TAB 3: CREATE SENTENCES WITH NEW WORDS (AI CORRECTED) */}
+      {!loading && tab === "sentences" && lesson && (
+        <div className="mx-auto max-w-3xl space-y-4">
+          <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-soft dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <PenLine className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+              Usa las palabras nuevas en tus propias frases
+            </span>
+            <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-700 dark:bg-violet-950/70 dark:text-violet-300">
+              Corregido por IA
+            </span>
+          </div>
+
+          <form onSubmit={handleEvaluateSentences} className="space-y-4">
+            {(lesson.sentencePrompts || []).map((sp, idx) => {
+              const itemEval = sentenceEval?.items.find((it) => it.id === sp.id);
+              return (
+                <div
+                  key={sp.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="rounded-full bg-violet-100 px-3 py-0.5 text-xs font-extrabold text-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                      #{idx + 1} · {sp.targetWord} ({sp.meaningEs})
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {sp.promptEs}
+                  </p>
+
+                  <textarea
+                    rows={2}
+                    value={sentenceInputs[sp.id] || ""}
+                    onChange={(e) =>
+                      setSentenceInputs((prev) => ({
+                        ...prev,
+                        [sp.id]: e.target.value,
+                      }))
+                    }
+                    placeholder={`Write an English sentence using "${sp.targetWord}"...`}
+                    className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 outline-none focus:border-violet-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+
+                  {itemEval && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-violet-200 bg-violet-50/50 p-3.5 text-xs dark:border-violet-900/70 dark:bg-violet-950/30">
+                      <div className="flex items-center justify-between font-bold">
+                        <span className="text-violet-900 dark:text-violet-200">
+                          {itemEval.matchesSource
+                            ? "Buen uso de la palabra"
+                            : "Revisa el uso de la palabra"}
+                        </span>
+                        <span className="rounded-full bg-violet-600 px-2.5 py-0.5 text-white">
+                          {itemEval.score.toFixed(1)} / 10
+                        </span>
+                      </div>
+                      <p className="font-semibold text-emerald-800 dark:text-emerald-300">
+                        Corregida: "{itemEval.correctedAnswer}"
+                      </p>
+                      <p className="text-slate-700 dark:text-slate-300">
+                        {itemEval.feedbackEs}
+                      </p>
+                      {itemEval.improvedVersion && (
+                        <p className="italic text-violet-800 dark:text-violet-300">
+                          Más natural: "{itemEval.improvedVersion}"
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {sentenceEvalError && (
+              <AIErrorCard
+                message={sentenceEvalError.message}
+                retryAfterSec={sentenceEvalError.retryAfterSec}
+                onRetry={() => handleEvaluateSentences()}
+              />
+            )}
+
+            <button
+              type="submit"
+              disabled={evaluatingSentences}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-violet-700 disabled:opacity-50"
+            >
+              {evaluatingSentences ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Corrigiendo tus frases con IA...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  Corregir mis frases con IA
+                </>
+              )}
+            </button>
+          </form>
+
+          {sentenceEval && (
+            <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-600 to-indigo-600 p-5 text-white shadow-card">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-violet-100">
+                  Evaluación de Vocabulario
+                </span>
+                <span className="text-xl font-black">
+                  {sentenceEval.overallScore.toFixed(1)} / 10
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-violet-50">
+                {sentenceEval.summaryEs}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: VOCABULARY BANK */}
       {tab === "bank" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-soft dark:border-slate-800 dark:bg-slate-900">

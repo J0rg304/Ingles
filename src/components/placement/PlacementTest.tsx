@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowRight,
   Award,
+  BookCheck,
   BookOpen,
   Brain,
   CheckCircle2,
@@ -231,34 +232,41 @@ export function PlacementTest() {
         </div>
 
         {/* Feature Preview Grid */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[
             {
               icon: BookOpen,
               color:
                 "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/70 dark:text-emerald-400",
               title: "Reading",
-              desc: "Textos por tema libre con explicación detallada.",
+              desc: "Textos por tema libre con test y respuesta escrita IA.",
             },
             {
               icon: Headphones,
               color: "text-sky-600 bg-sky-50 dark:bg-sky-950/70 dark:text-sky-400",
               title: "Listening",
-              desc: "Voces US/UK, velocidad y transcripción.",
+              desc: "Voces US/UK, test y preguntas abiertas corregidas.",
             },
             {
               icon: PenTool,
               color:
                 "text-rose-600 bg-rose-50 dark:bg-rose-950/70 dark:text-rose-400",
               title: "Writing IA",
-              desc: "Nota /10, cambios resaltados y versión nativa.",
+              desc: "Nota /10, corrección frase a frase y versión nativa.",
+            },
+            {
+              icon: BookCheck,
+              color:
+                "text-teal-600 bg-teal-50 dark:bg-teal-950/70 dark:text-teal-400",
+              title: "Gramática",
+              desc: "Reglas claras, test y frases corregidas por la IA.",
             },
             {
               icon: Brain,
               color:
                 "text-violet-600 bg-violet-50 dark:bg-violet-950/70 dark:text-violet-400",
               title: "Vocabulario",
-              desc: "Flashcards con micrófono STT y banco CSV.",
+              desc: "Flashcards con micrófono STT, frases IA y CSV.",
             },
             {
               icon: MessageSquare,
