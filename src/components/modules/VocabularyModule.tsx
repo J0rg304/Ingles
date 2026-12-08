@@ -47,7 +47,6 @@ export function VocabularyModule() {
     toggleMasteredWord,
     removeSavedWord,
     setActiveLessonContext,
-    setRuntimeDemoNotice,
   } = useApp();
 
   const [tab, setTab] = useState<"flashcards" | "fillblanks" | "bank">(
@@ -107,7 +106,6 @@ export function VocabularyModule() {
           level: profile.level,
           topic: selectedTopic,
         });
-        if (data.notice) setRuntimeDemoNotice(data.notice);
         if (data.lesson && "flashcards" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
@@ -119,7 +117,7 @@ export function VocabularyModule() {
         setLoading(false);
       }
     },
-    [profile.level, setActiveLessonContext, setRuntimeDemoNotice]
+    [profile.level, setActiveLessonContext]
   );
 
   useEffect(() => {

@@ -42,7 +42,6 @@ export function WritingModule() {
     recordActivity,
     openTutorWithPrompt,
     setActiveLessonContext,
-    setRuntimeDemoNotice,
   } = useApp();
 
   const [topic, setTopic] = useState("Inteligencia Artificial");
@@ -67,8 +66,9 @@ export function WritingModule() {
           level: profile.level,
           topic: selectedTopic,
         });
-        if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson && "promptEn" in data.lesson) {
+        if (data.error) {
+          setErrorMsg(data.error);
+        } else if (data.lesson && "promptEn" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(
@@ -81,7 +81,7 @@ export function WritingModule() {
         setLoadingLesson(false);
       }
     },
-    [profile.level, setActiveLessonContext, setRuntimeDemoNotice]
+    [profile.level, setActiveLessonContext]
   );
 
   useEffect(() => {
@@ -115,7 +115,6 @@ export function WritingModule() {
         targetKeywords: lesson.targetKeywords,
         text: draft,
       });
-      if (data.notice) setRuntimeDemoNotice(data.notice);
       if (data.error || !data.evaluation) {
         setErrorMsg(data.error || "No se pudo evaluar el texto.");
         return;

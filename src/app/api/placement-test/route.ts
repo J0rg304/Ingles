@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructuredJSON, resolveApiKey } from "@/lib/ai";
+import { generateStructuredJSON } from "@/lib/ai";
 import { computeDeterministicPlacement } from "@/lib/fallback-data";
 import { buildPlacementEvaluationPrompt } from "@/lib/prompts";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { CEFRLevel, PlacementAnswerRecord, PlacementResult } from "@/types";
 
 const VALID_LEVELS: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
 
 export async function POST(req: NextRequest) {
+  const limit = checkRateLimit(req);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
   try {
     const body = (await req.json()) as {
       answers?: PlacementAnswerRecord[];
@@ -14,27 +20,18 @@ export async function POST(req: NextRequest) {
 
     const answers = Array.isArray(body?.answers) ? body.answers : [];
     const baseline = computeDeterministicPlacement(answers);
-    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
-
-    if (!resolveApiKey(userKey)) {
-      return NextResponse.json({
-        result: baseline,
-        demoMode: true,
-      });
-    }
 
     const prompt = buildPlacementEvaluationPrompt(answers, baseline);
     const aiResp = await generateStructuredJSON<Partial<PlacementResult>>(
       "You are an expert CEFR English assessment AI. Output valid JSON only.",
-      prompt,
-      userKey
+      prompt
     );
 
     if (!aiResp.data) {
       return NextResponse.json({
         result: baseline,
-        demoMode: true,
-        notice: aiResp.error,
+        provider: "local-fallback",
+        fallbackUsed: true,
       });
     }
 
@@ -74,7 +71,8 @@ export async function POST(req: NextRequest) {
           ? d.summary.trim()
           : baseline.summary,
       recommendedFocus:
-        typeof d.recommendedFocus === "string" && d.recommendedFocus.trim().length > 5
+        typeof d.recommendedFocus === "string" &&
+        d.recommendedFocus.trim().length > 5
           ? d.recommendedFocus.trim()
           : baseline.recommendedFocus,
       completedAt: new Date().toISOString(),
@@ -82,7 +80,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       result,
-      demoMode: false,
+      provider: aiResp.provider,
+      fallbackUsed: false,
     });
   } catch {
     return NextResponse.json(

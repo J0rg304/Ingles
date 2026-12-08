@@ -3,7 +3,6 @@ import { CEFRLevel, SavedWord, ThemeMode, TutorMessage, UserProfile } from "@/ty
 const PROFILE_STORAGE_KEY = "fluentai_profile_v1";
 const TUTOR_STORAGE_KEY = "fluentai_tutor_chat_v1";
 export const THEME_STORAGE_KEY = "fluentai_theme_v1";
-export const USER_API_KEY_STORAGE = "fluentai_user_api_key_v1";
 
 export const CEFR_ORDER: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
 
@@ -307,33 +306,6 @@ export function saveTheme(theme: ThemeMode): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // Ignore
-  }
-}
-
-export function loadUserApiKey(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return (window.localStorage.getItem(USER_API_KEY_STORAGE) || "").trim();
-  } catch {
-    return "";
-  }
-}
-
-export function saveUserApiKey(key: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(USER_API_KEY_STORAGE, key.trim());
-  } catch {
-    // Ignore
-  }
-}
-
-export function clearUserApiKey(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(USER_API_KEY_STORAGE);
   } catch {
     // Ignore
   }

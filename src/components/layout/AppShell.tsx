@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { CEFR_INFO } from "@/lib/storage";
-import { DemoBanner } from "./DemoBanner";
 import { SettingsModal } from "./SettingsModal";
 import { TutorChatDrawer } from "../tutor/TutorChatDrawer";
 
@@ -77,8 +76,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
-      <DemoBanner />
-
       {!showFullNav ? (
         <>
           <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/90">

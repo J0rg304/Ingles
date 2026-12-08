@@ -2125,7 +2125,5 @@ export function generateDemoTutorResponse(
 
 1. **Identifica la idea principal:** En inglés el orden natural casi siempre sigue **Sujeto + Verbo + Complemento** (*She usually works from home*).
 2. **Fíjate en las palabras clave de tiempo o contexto:** Te indican si necesitas presente, pasado o un verbo modal (*could, would, should*).
-3. **Ejemplo práctico:** *"Could you explain that again, please?"* → (*¿Podrías explicar eso otra vez, por favor?*).${contextNote}
-
-*(Nota: Estás en **Modo Demo** sin \`AI_API_KEY\` configurada. Al añadir tu clave de Gemini en \`.env.local\`, responderé con análisis personalizado al 100% sobre cualquier texto o duda).*`;
+3. **Ejemplo práctico:** *"Could you explain that again, please?"* → (*¿Podrías explicar eso otra vez, por favor?*).${contextNote}`;
 }

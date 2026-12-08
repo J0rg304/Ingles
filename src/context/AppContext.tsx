@@ -9,22 +9,18 @@ import React, {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { fetchAIStatusClient } from "@/lib/client-api";
 import {
   CEFR_INFO,
   CEFR_ORDER,
   clearTutorHistory,
-  clearUserApiKey,
   createDefaultProfile,
   loadProfile,
   loadTheme,
   loadTutorHistory,
-  loadUserApiKey,
   resetProfile,
   saveProfile,
   saveTheme,
   saveTutorHistory,
-  saveUserApiKey,
   updateStreakOnStudy,
 } from "@/lib/storage";
 import {
@@ -50,14 +46,6 @@ interface AppContextValue {
   toggleTheme: () => void;
   soundEnabled: boolean;
   toggleSound: () => void;
-  aiConfigured: boolean;
-  aiModel: string;
-  staticMode: boolean;
-  userApiKey: string;
-  savePersonalApiKey: (key: string) => void;
-  clearPersonalApiKey: () => void;
-  runtimeDemoNotice: string | null;
-  setRuntimeDemoNotice: (notice: string | null) => void;
   toast: ToastItem | null;
   showToast: (message: string, tone?: ToastItem["tone"]) => void;
   tutorOpen: boolean;
@@ -105,13 +93,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile>(createDefaultProfile);
   const [isHydrated, setIsHydrated] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
-  const [aiConfigured, setAiConfigured] = useState(false);
-  const [aiModel, setAiModel] = useState("gemini-2.5-flash");
-  const [staticMode, setStaticMode] = useState(false);
-  const [userApiKey, setUserApiKey] = useState("");
-  const [runtimeDemoNotice, setRuntimeDemoNotice] = useState<string | null>(
-    null
-  );
   const [toast, setToast] = useState<ToastItem | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -146,9 +127,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTutorMessages(savedChat);
       }
 
-      const savedKey = loadUserApiKey();
-      if (savedKey) setUserApiKey(savedKey);
-
       const savedTheme = loadTheme();
       const prefersDark =
         typeof window !== "undefined" &&
@@ -161,20 +139,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resolvedTheme === "dark"
       );
     } catch {
-      // Fallback cleanly to default state if storage/matchMedia is restricted
+      // Fallback cleanly if storage is restricted
     } finally {
       setIsHydrated(true);
     }
-
-    fetchAIStatusClient()
-      .then((status) => {
-        setAiConfigured(status.configured);
-        setAiModel(status.model);
-        setStaticMode(status.staticMode);
-      })
-      .catch(() => {
-        setAiConfigured(false);
-      });
   }, []);
 
   const persistProfile = useCallback(
@@ -187,30 +155,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
-
-  const savePersonalApiKey = useCallback(
-    (key: string) => {
-      const trimmed = key.trim();
-      saveUserApiKey(trimmed);
-      setUserApiKey(trimmed);
-      setRuntimeDemoNotice(null);
-      fetchAIStatusClient().then((s) => {
-        setAiConfigured(s.configured);
-        setAiModel(s.model);
-      });
-      showToast("API Key guardada en este navegador", "success");
-    },
-    [showToast]
-  );
-
-  const clearPersonalApiKey = useCallback(() => {
-    clearUserApiKey();
-    setUserApiKey("");
-    fetchAIStatusClient().then((s) => {
-      setAiConfigured(s.configured);
-    });
-    showToast("API Key personal eliminada", "info");
-  }, [showToast]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -450,14 +394,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleTheme,
         soundEnabled: profile.soundEnabled ?? true,
         toggleSound,
-        aiConfigured,
-        aiModel,
-        staticMode,
-        userApiKey,
-        savePersonalApiKey,
-        clearPersonalApiKey,
-        runtimeDemoNotice,
-        setRuntimeDemoNotice,
         toast,
         showToast,
         tutorOpen,

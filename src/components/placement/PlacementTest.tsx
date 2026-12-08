@@ -84,7 +84,6 @@ export function PlacementTest() {
   const {
     completePlacement,
     setSettingsOpen,
-    setRuntimeDemoNotice,
     soundEnabled,
   } = useApp();
 
@@ -157,7 +156,6 @@ export function PlacementTest() {
       setStage("analyzing");
       try {
         const data = await evaluatePlacementClient(nextAnswers);
-        if (data.notice) setRuntimeDemoNotice(data.notice);
         setResult(data.result || computeDeterministicPlacement(nextAnswers));
       } catch {
         setResult(computeDeterministicPlacement(nextAnswers));

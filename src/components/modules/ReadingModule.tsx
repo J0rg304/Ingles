@@ -37,7 +37,6 @@ export function ReadingModule() {
     isWordSaved,
     openTutorWithPrompt,
     setActiveLessonContext,
-    setRuntimeDemoNotice,
   } = useApp();
 
   const [topic, setTopic] = useState("Tecnología");
@@ -62,8 +61,9 @@ export function ReadingModule() {
           level: profile.level,
           topic: selectedTopic,
         });
-        if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson && "paragraphs" in data.lesson) {
+        if (data.error) {
+          setErrorMsg(data.error);
+        } else if (data.lesson && "paragraphs" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(
@@ -78,7 +78,7 @@ export function ReadingModule() {
         setLoading(false);
       }
     },
-    [profile.level, setActiveLessonContext, setRuntimeDemoNotice]
+    [profile.level, setActiveLessonContext]
   );
 
   useEffect(() => {

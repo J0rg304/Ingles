@@ -63,7 +63,6 @@ export function RoleplayModule() {
     soundEnabled,
     recordActivity,
     setActiveLessonContext,
-    setRuntimeDemoNotice,
   } = useApp();
 
   const [selectedScenarioId, setSelectedScenarioId] =
@@ -124,7 +123,6 @@ export function RoleplayModule() {
         level: profile.level,
         topic,
       });
-      if (data.notice) setRuntimeDemoNotice(data.notice);
       if (data.lesson && "openingLine" in data.lesson) {
         setSelectedScenarioId(null);
         setCustomScenario(data.lesson);
@@ -224,7 +222,6 @@ export function RoleplayModule() {
         message: text,
         history: messages,
       });
-      if (data.notice) setRuntimeDemoNotice(data.notice);
 
       if (data.feedback?.isCorrect) {
         playSuccessChime(soundEnabled);

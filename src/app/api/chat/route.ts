@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  generateStructuredJSON,
-  generateTextResponse,
-  resolveApiKey,
-} from "@/lib/ai";
+import { generateStructuredJSON, generateTextResponse } from "@/lib/ai";
 import {
   generateDemoRoleplayTurn,
   generateDemoTutorResponse,
 } from "@/lib/fallback-data";
 import { buildRoleplayPrompt, buildTutorPrompt } from "@/lib/prompts";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   CEFRLevel,
   RoleplayMessage,
@@ -20,6 +17,11 @@ import {
 const VALID_LEVELS: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
 
 export async function POST(req: NextRequest) {
+  const limit = checkRateLimit(req);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
   try {
     const body = (await req.json()) as {
       mode?: "tutor" | "roleplay";
@@ -49,9 +51,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
-    const hasKey = Boolean(resolveApiKey(userKey));
-
     if (mode === "roleplay") {
       const scenario = body?.scenario || "job-interview";
       const customScenario = body?.customScenario;
@@ -59,28 +58,12 @@ export async function POST(req: NextRequest) {
         ? (body.history as RoleplayMessage[])
         : [];
 
-      if (!hasKey) {
-        const demo = generateDemoRoleplayTurn(
-          scenario,
-          level,
-          history,
-          message,
-          customScenario?.topic
-        );
-        return NextResponse.json({
-          reply: demo.reply,
-          feedback: demo.feedback,
-          demoMode: true,
-        });
-      }
-
       const aiResp = await generateStructuredJSON<{
         reply: string;
         feedback: TeacherFeedback;
       }>(
         "You are FluentAI's bilingual Roleplay Partner & English Teacher. Output valid JSON only.",
-        buildRoleplayPrompt(scenario, level, history, message, customScenario),
-        userKey
+        buildRoleplayPrompt(scenario, level, history, message, customScenario)
       );
 
       if (!aiResp.data || !aiResp.data.reply || !aiResp.data.feedback) {
@@ -94,26 +77,20 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           reply: demo.reply,
           feedback: demo.feedback,
-          demoMode: true,
-          notice: aiResp.error,
+          provider: "local-fallback",
+          fallbackUsed: true,
         });
       }
 
       return NextResponse.json({
         reply: aiResp.data.reply,
         feedback: aiResp.data.feedback,
-        demoMode: false,
+        provider: aiResp.provider,
+        fallbackUsed: false,
       });
     }
 
     // Tutor mode ("Pregúntale al Profe")
-    if (!hasKey) {
-      return NextResponse.json({
-        reply: generateDemoTutorResponse(message, level, body?.pageContext),
-        demoMode: true,
-      });
-    }
-
     const tutorHistory = Array.isArray(body?.history)
       ? (body.history as TutorMessage[]).slice(-10).map((m) => ({
           role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
@@ -124,21 +101,21 @@ export async function POST(req: NextRequest) {
     const aiResp = await generateTextResponse(
       buildTutorPrompt(level, body?.pageContext),
       tutorHistory,
-      message,
-      userKey
+      message
     );
 
     if (!aiResp.text) {
       return NextResponse.json({
         reply: generateDemoTutorResponse(message, level, body?.pageContext),
-        demoMode: true,
-        notice: aiResp.error,
+        provider: "local-fallback",
+        fallbackUsed: true,
       });
     }
 
     return NextResponse.json({
       reply: aiResp.text,
-      demoMode: false,
+      provider: aiResp.provider,
+      fallbackUsed: false,
     });
   } catch {
     return NextResponse.json(

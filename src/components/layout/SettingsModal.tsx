@@ -1,14 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
   Moon,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Trash2,
   Volume2,
@@ -28,34 +26,17 @@ export function SettingsModal() {
     toggleTheme,
     soundEnabled,
     toggleSound,
-    aiConfigured,
-    aiModel,
-    userApiKey,
-    savePersonalApiKey,
-    clearPersonalApiKey,
     setManualLevel,
     retakePlacementTest,
     resetAllProgress,
   } = useApp();
 
   const [confirmReset, setConfirmReset] = useState(false);
-  const [keyInput, setKeyInput] = useState(userApiKey);
-  const [showKey, setShowKey] = useState(false);
-
-  useEffect(() => {
-    setKeyInput(userApiKey);
-  }, [userApiKey, settingsOpen]);
 
   if (!settingsOpen) return null;
 
   const handleSelectLevel = (lvl: CEFRLevel) => {
     setManualLevel(lvl);
-  };
-
-  const handleSaveKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!keyInput.trim()) return;
-    savePersonalApiKey(keyInput);
   };
 
   return (
@@ -77,7 +58,7 @@ export function SettingsModal() {
                 Ajustes de FluentAI
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Nivel MCER, tema visual, sonidos y clave personal de IA
+                Personaliza tu nivel MCER, tema visual y preferencias de estudio
               </p>
             </div>
           </div>
@@ -91,72 +72,18 @@ export function SettingsModal() {
           </button>
         </div>
 
-        {/* AI Connection Status + Browser Key */}
-        <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-slate-600 dark:text-slate-400" />
-              <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Motor de IA (Gemini)
-              </span>
-            </div>
-            {aiConfigured ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Conectado ({aiModel})
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                Modo Demo
-              </span>
-            )}
+        {/* Integrated AI Status */}
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <span className="text-xs font-semibold text-emerald-950 dark:text-emerald-200 sm:text-sm">
+              Motor de IA Adaptativa Integrado
+            </span>
           </div>
-
-          <form onSubmit={handleSaveKey} className="mt-3 space-y-2">
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Tu API Key de Google Gemini (opcional, guardada solo en este
-              navegador):
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <input
-                  type={showKey ? "text" : "password"}
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-3 pr-9 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((s) => !s)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  aria-label="Mostrar u ocultar clave"
-                >
-                  {showKey ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </div>
-              <button
-                type="submit"
-                disabled={!keyInput.trim()}
-                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-40"
-              >
-                Guardar
-              </button>
-              {userApiKey && (
-                <button
-                  type="button"
-                  onClick={clearPersonalApiKey}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:bg-slate-900 dark:text-rose-400"
-                >
-                  Borrar
-                </button>
-              )}
-            </div>
-          </form>
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Activo
+          </span>
         </div>
 
         {/* Preferences: Theme & Sound */}

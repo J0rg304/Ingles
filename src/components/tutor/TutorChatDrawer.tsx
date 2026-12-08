@@ -67,7 +67,6 @@ export function TutorChatDrawer() {
     activeLessonContext,
     addTutorMessage,
     clearTutorChat,
-    setRuntimeDemoNotice,
   } = useApp();
 
   const [input, setInput] = useState("");
@@ -109,8 +108,6 @@ export function TutorChatDrawer() {
         history: tutorMessages,
         pageContext: activeLessonContext || undefined,
       });
-
-      if (data.notice) setRuntimeDemoNotice(data.notice);
 
       const botMsg: TutorMessage = {
         id: `tm-a-${Date.now()}`,

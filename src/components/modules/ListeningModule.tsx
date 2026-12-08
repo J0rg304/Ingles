@@ -42,7 +42,6 @@ export function ListeningModule() {
     recordActivity,
     openTutorWithPrompt,
     setActiveLessonContext,
-    setRuntimeDemoNotice,
   } = useApp();
 
   const [topic, setTopic] = useState("Viajes");
@@ -95,8 +94,9 @@ export function ListeningModule() {
           topic: selectedTopic,
           format: selectedFormat,
         });
-        if (data.notice) setRuntimeDemoNotice(data.notice);
-        if (data.lesson && "lines" in data.lesson) {
+        if (data.error) {
+          setErrorMsg(data.error);
+        } else if (data.lesson && "lines" in data.lesson) {
           setTopic(data.lesson.topic || selectedTopic);
           setLesson(data.lesson);
           setActiveLessonContext(
@@ -111,7 +111,7 @@ export function ListeningModule() {
         setLoading(false);
       }
     },
-    [profile.level, setActiveLessonContext, setRuntimeDemoNotice, stopAudio]
+    [profile.level, setActiveLessonContext, stopAudio]
   );
 
   useEffect(() => {

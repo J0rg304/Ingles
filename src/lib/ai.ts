@@ -8,32 +8,88 @@ const PLACEHOLDER_KEYS = new Set([
   "replace_me",
 ]);
 
-export function getAIModelName(): string {
-  return process.env.AI_MODEL?.trim() || "gemini-2.5-flash";
-}
+const DEFAULT_GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const OVH_ENDPOINT =
+  "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
+const POLLINATIONS_ENDPOINT = "https://text.pollinations.ai/openai";
+const AI_TIMEOUT_MS = 28_000;
 
-export function getRawApiKey(): string {
-  return process.env.AI_API_KEY?.trim() || "";
-}
+const FREE_PROVIDERS: {
+  name: string;
+  group: "ovh" | "pollinations";
+  endpoint: string;
+  model: string;
+  sendJsonMode?: boolean;
+}[] = [
+  {
+    name: "ovh-llama-3.3-70b",
+    group: "ovh",
+    endpoint: OVH_ENDPOINT,
+    model: "Meta-Llama-3_3-70B-Instruct",
+  },
+  {
+    name: "pollinations-free",
+    group: "pollinations",
+    endpoint: POLLINATIONS_ENDPOINT,
+    model: "openai",
+    sendJsonMode: true,
+  },
+  {
+    name: "ovh-gpt-oss-20b",
+    group: "ovh",
+    endpoint: OVH_ENDPOINT,
+    model: "gpt-oss-20b",
+  },
+];
 
-export function isValidApiKey(key?: string): boolean {
+const groupCooldownUntil: Record<"ovh" | "pollinations", number> = {
+  ovh: 0,
+  pollinations: 0,
+};
+
+export function isValidSecretKey(key?: string): boolean {
   const clean = (key || "").trim();
   return clean.length > 10 && !PLACEHOLDER_KEYS.has(clean.toLowerCase());
 }
 
-export function isAIConfigured(): boolean {
-  return isValidApiKey(getRawApiKey());
+function getGeminiKey(): string {
+  return process.env.AI_API_KEY?.trim() || "";
 }
 
-export function resolveApiKey(overrideKey?: string): string {
-  if (isAIConfigured()) return getRawApiKey();
-  if (isValidApiKey(overrideKey)) return (overrideKey || "").trim();
-  return "";
+function getGroqKey(): string {
+  return process.env.GROQ_API_KEY?.trim() || "";
+}
+
+export function getActiveProviderInfo(): {
+  ready: boolean;
+  provider: string;
+  model: string;
+} {
+  if (isValidSecretKey(getGeminiKey())) {
+    return {
+      ready: true,
+      provider: "gemini",
+      model: process.env.AI_MODEL?.trim() || "gemini-2.5-flash",
+    };
+  }
+  if (isValidSecretKey(getGroqKey())) {
+    return {
+      ready: true,
+      provider: "groq",
+      model: process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
+    };
+  }
+  return {
+    ready: true,
+    provider: "ovh-free-pool",
+    model: "Meta-Llama-3_3-70B-Instruct",
+  };
 }
 
 export function stripJsonFences(text: string): string {
   const trimmed = text.trim();
-  const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   if (fenceMatch) return fenceMatch[1].trim();
   const firstBrace = trimmed.indexOf("{");
   const lastBrace = trimmed.lastIndexOf("}");
@@ -43,105 +99,241 @@ export function stripJsonFences(text: string): string {
   return trimmed;
 }
 
-export async function generateStructuredJSON<T>(
-  systemPrompt: string,
-  userPrompt: string,
-  overrideApiKey?: string
-): Promise<{ data: T | null; demoMode: boolean; error?: string }> {
-  const apiKey = resolveApiKey(overrideApiKey);
-  if (!apiKey) {
-    return {
-      data: null,
-      demoMode: true,
-      error: "AI_API_KEY no configurada en .env.local",
-    };
-  }
+interface OpenAIMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+async function callOpenAICompatible(params: {
+  endpoint: string;
+  apiKey?: string;
+  model: string;
+  messages: OpenAIMessage[];
+  sendJsonMode?: boolean;
+}): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: getAIModelName(),
-      systemInstruction: systemPrompt,
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.7,
-      },
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (params.apiKey) {
+      headers.Authorization = `Bearer ${params.apiKey}`;
+    }
+
+    const bodyPayload: Record<string, unknown> = {
+      model: params.model,
+      messages: params.messages,
+      temperature: 0.7,
+      max_tokens: 1800,
+    };
+
+    if (params.sendJsonMode) {
+      bodyPayload.jsonMode = true;
+      bodyPayload.seed = Math.floor(Math.random() * 1_000_000);
+    }
+
+    const res = await fetch(params.endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(bodyPayload),
+      signal: controller.signal,
     });
 
-    const result = await model.generateContent(userPrompt);
-    const rawText = result.response.text();
-    const cleaned = stripJsonFences(rawText);
-    const parsed = JSON.parse(cleaned) as T;
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
 
-    return {
-      data: parsed,
-      demoMode: false,
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
     };
-  } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "Error desconocido al consultar la IA";
-    return {
-      data: null,
-      demoMode: true,
-      error: `No se pudo conectar con Gemini (${msg}). Se activó el modo demo.`,
-    };
+
+    const content = data?.choices?.[0]?.message?.content?.trim();
+    if (!content) {
+      throw new Error("Respuesta vacía del proveedor de IA");
+    }
+    return content;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+export async function generateStructuredJSON<T>(
+  systemPrompt: string,
+  userPrompt: string
+): Promise<{
+  data: T | null;
+  provider: string;
+  fallbackUsed: boolean;
+  error?: string;
+}> {
+  // 1. Admin Gemini Key (if configured on server)
+  if (isValidSecretKey(getGeminiKey())) {
+    try {
+      const genAI = new GoogleGenerativeAI(getGeminiKey());
+      const model = genAI.getGenerativeModel({
+        model: process.env.AI_MODEL?.trim() || "gemini-2.5-flash",
+        systemInstruction: systemPrompt,
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.7,
+        },
+      });
+      const result = await model.generateContent(userPrompt);
+      const parsed = JSON.parse(stripJsonFences(result.response.text())) as T;
+      return { data: parsed, provider: "gemini", fallbackUsed: false };
+    } catch {
+      // Fall through to free pool
+    }
+  }
+
+  // 2. Admin Groq Key (if configured on server)
+  if (isValidSecretKey(getGroqKey())) {
+    try {
+      const content = await callOpenAICompatible({
+        endpoint: DEFAULT_GROQ_ENDPOINT,
+        apiKey: getGroqKey(),
+        model: process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      });
+      const parsed = JSON.parse(stripJsonFences(content)) as T;
+      return { data: parsed, provider: "groq", fallbackUsed: false };
+    } catch {
+      // Fall through to free pool
+    }
+  }
+
+  // 3. Built-in Free Keyless Provider Pool (OVHcloud AI + Pollinations)
+  const jsonSystem = `${systemPrompt}\nCRITICAL: Return ONLY a single valid JSON object. Do not include any explanatory text outside the JSON.`;
+  const now = Date.now();
+  const attemptedGroups = new Set<string>();
+  let lastErr = "No se pudo conectar con los proveedores gratuitos.";
+
+  for (const provider of FREE_PROVIDERS) {
+    if (now < groupCooldownUntil[provider.group]) continue;
+    if (attemptedGroups.has(provider.group)) continue;
+
+    try {
+      const content = await callOpenAICompatible({
+        endpoint: provider.endpoint,
+        model: provider.model,
+        messages: [
+          { role: "system", content: jsonSystem },
+          { role: "user", content: userPrompt },
+        ],
+        sendJsonMode: provider.sendJsonMode,
+      });
+      const parsed = JSON.parse(stripJsonFences(content)) as T;
+      return { data: parsed, provider: provider.name, fallbackUsed: false };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "Error de proveedor";
+      if (lastErr.includes("429") || lastErr.includes("402")) {
+        groupCooldownUntil[provider.group] = Date.now() + 25_000;
+        attemptedGroups.add(provider.group);
+      }
+    }
+  }
+
+  return {
+    data: null,
+    provider: "local-fallback",
+    fallbackUsed: true,
+    error: lastErr,
+  };
 }
 
 export async function generateTextResponse(
   systemPrompt: string,
   history: { role: "user" | "model"; text: string }[],
-  message: string,
-  overrideApiKey?: string
-): Promise<{ text: string | null; demoMode: boolean; error?: string }> {
-  const apiKey = resolveApiKey(overrideApiKey);
-  if (!apiKey) {
-    return {
-      text: null,
-      demoMode: true,
-      error: "AI_API_KEY no configurada en .env.local",
-    };
-  }
-
-  try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: getAIModelName(),
-      systemInstruction: systemPrompt,
-      generationConfig: {
-        temperature: 0.7,
-      },
-    });
-
-    const chat = model.startChat({
-      history: history.map((item) => ({
-        role: item.role,
-        parts: [{ text: item.text }],
-      })),
-    });
-
-    const result = await chat.sendMessage(message);
-    const text = result.response.text().trim();
-
-    if (!text) {
-      return {
-        text: null,
-        demoMode: true,
-        error: "La respuesta de Gemini llegó vacía. Se activó el modo demo.",
-      };
+  message: string
+): Promise<{
+  text: string | null;
+  provider: string;
+  fallbackUsed: boolean;
+  error?: string;
+}> {
+  // 1. Admin Gemini Key (if configured on server)
+  if (isValidSecretKey(getGeminiKey())) {
+    try {
+      const genAI = new GoogleGenerativeAI(getGeminiKey());
+      const model = genAI.getGenerativeModel({
+        model: process.env.AI_MODEL?.trim() || "gemini-2.5-flash",
+        systemInstruction: systemPrompt,
+        generationConfig: { temperature: 0.7 },
+      });
+      const chat = model.startChat({
+        history: history.map((item) => ({
+          role: item.role,
+          parts: [{ text: item.text }],
+        })),
+      });
+      const result = await chat.sendMessage(message);
+      const text = result.response.text().trim();
+      if (text) {
+        return { text, provider: "gemini", fallbackUsed: false };
+      }
+    } catch {
+      // Fall through
     }
-
-    return {
-      text,
-      demoMode: false,
-    };
-  } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "Error desconocido al consultar la IA";
-    return {
-      text: null,
-      demoMode: true,
-      error: `No se pudo conectar con Gemini (${msg}). Se activó el modo demo.`,
-    };
   }
+
+  const openAiHistory: OpenAIMessage[] = [
+    { role: "system", content: systemPrompt },
+    ...history.map((h) => ({
+      role: (h.role === "model" ? "assistant" : "user") as "assistant" | "user",
+      content: h.text,
+    })),
+    { role: "user", content: message },
+  ];
+
+  // 2. Admin Groq Key (if configured on server)
+  if (isValidSecretKey(getGroqKey())) {
+    try {
+      const text = await callOpenAICompatible({
+        endpoint: DEFAULT_GROQ_ENDPOINT,
+        apiKey: getGroqKey(),
+        model: process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
+        messages: openAiHistory,
+      });
+      return { text, provider: "groq", fallbackUsed: false };
+    } catch {
+      // Fall through
+    }
+  }
+
+  // 3. Built-in Free Keyless Provider Pool
+  const now = Date.now();
+  const attemptedGroups = new Set<string>();
+  let lastErr = "No se pudo conectar con los proveedores gratuitos.";
+
+  for (const provider of FREE_PROVIDERS) {
+    if (now < groupCooldownUntil[provider.group]) continue;
+    if (attemptedGroups.has(provider.group)) continue;
+
+    try {
+      const text = await callOpenAICompatible({
+        endpoint: provider.endpoint,
+        model: provider.model,
+        messages: openAiHistory,
+      });
+      return { text, provider: provider.name, fallbackUsed: false };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "Error de proveedor";
+      if (lastErr.includes("429") || lastErr.includes("402")) {
+        groupCooldownUntil[provider.group] = Date.now() + 25_000;
+        attemptedGroups.add(provider.group);
+      }
+    }
+  }
+
+  return {
+    text: null,
+    provider: "local-fallback",
+    fallbackUsed: true,
+    error: lastErr,
+  };
 }

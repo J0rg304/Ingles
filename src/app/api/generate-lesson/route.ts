@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructuredJSON, resolveApiKey } from "@/lib/ai";
+import { generateStructuredJSON } from "@/lib/ai";
 import {
   getFallbackCustomRoleplay,
   getFallbackListening,
@@ -15,6 +15,7 @@ import {
   buildVocabularyPrompt,
   buildWritingPrompt,
 } from "@/lib/prompts";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   CEFRLevel,
   CustomRoleplayConfig,
@@ -27,6 +28,11 @@ import {
 const VALID_LEVELS: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1"];
 
 export async function POST(req: NextRequest) {
+  const limit = checkRateLimit(req);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSec);
+  }
+
   try {
     const body = (await req.json()) as {
       type?: "reading" | "listening" | "vocabulary" | "writing" | "roleplay-setup";
@@ -50,21 +56,10 @@ export async function POST(req: NextRequest) {
     const format: "dialogue" | "monologue" =
       body?.format === "monologue" ? "monologue" : "dialogue";
 
-    const userKey = req.headers.get("x-user-api-key")?.trim() || undefined;
-    const hasKey = Boolean(resolveApiKey(userKey));
-
     if (type === "reading") {
-      if (!hasKey) {
-        return NextResponse.json({
-          lesson: getFallbackReading(level, resolvedTopic),
-          demoMode: true,
-        });
-      }
-
       const aiResp = await generateStructuredJSON<ReadingLesson>(
         "You are FluentAI, an expert English teacher generating structured JSON lessons.",
-        buildReadingPrompt(level, resolvedTopic),
-        userKey
+        buildReadingPrompt(level, resolvedTopic)
       );
 
       if (
@@ -76,10 +71,8 @@ export async function POST(req: NextRequest) {
       ) {
         return NextResponse.json({
           lesson: getFallbackReading(level, resolvedTopic),
-          demoMode: true,
-          notice:
-            aiResp.error ||
-            "Respuesta incompleta de la IA; se cargó lección de respaldo.",
+          provider: "local-fallback",
+          fallbackUsed: true,
         });
       }
 
@@ -93,22 +86,15 @@ export async function POST(req: NextRequest) {
             ? aiResp.data.keyVocabulary
             : [],
         },
-        demoMode: false,
+        provider: aiResp.provider,
+        fallbackUsed: false,
       });
     }
 
     if (type === "listening") {
-      if (!hasKey) {
-        return NextResponse.json({
-          lesson: getFallbackListening(level, resolvedTopic, format),
-          demoMode: true,
-        });
-      }
-
       const aiResp = await generateStructuredJSON<ListeningLesson>(
         "You are FluentAI, an expert English listening coach generating structured JSON lessons.",
-        buildListeningPrompt(level, resolvedTopic, format),
-        userKey
+        buildListeningPrompt(level, resolvedTopic, format)
       );
 
       if (
@@ -120,10 +106,8 @@ export async function POST(req: NextRequest) {
       ) {
         return NextResponse.json({
           lesson: getFallbackListening(level, resolvedTopic, format),
-          demoMode: true,
-          notice:
-            aiResp.error ||
-            "Respuesta incompleta de la IA; se cargó audio de respaldo.",
+          provider: "local-fallback",
+          fallbackUsed: true,
         });
       }
 
@@ -134,31 +118,22 @@ export async function POST(req: NextRequest) {
           format,
           topic: aiResp.data.topic || resolvedTopic,
         },
-        demoMode: false,
+        provider: aiResp.provider,
+        fallbackUsed: false,
       });
     }
 
     if (type === "writing") {
-      if (!hasKey) {
-        return NextResponse.json({
-          lesson: getFallbackWriting(level, resolvedTopic),
-          demoMode: true,
-        });
-      }
-
       const aiResp = await generateStructuredJSON<WritingLesson>(
         "You are FluentAI, an expert English writing instructor generating structured JSON tasks.",
-        buildWritingPrompt(level, resolvedTopic),
-        userKey
+        buildWritingPrompt(level, resolvedTopic)
       );
 
       if (!aiResp.data || !aiResp.data.promptEn || !aiResp.data.title) {
         return NextResponse.json({
           lesson: getFallbackWriting(level, resolvedTopic),
-          demoMode: true,
-          notice:
-            aiResp.error ||
-            "Respuesta incompleta de la IA; se cargó propuesta de escritura de respaldo.",
+          provider: "local-fallback",
+          fallbackUsed: true,
         });
       }
 
@@ -172,33 +147,24 @@ export async function POST(req: NextRequest) {
             : [],
           tipsEs: Array.isArray(aiResp.data.tipsEs) ? aiResp.data.tipsEs : [],
         },
-        demoMode: false,
+        provider: aiResp.provider,
+        fallbackUsed: false,
       });
     }
 
     if (type === "roleplay-setup") {
-      if (!hasKey) {
-        return NextResponse.json({
-          lesson: getFallbackCustomRoleplay(level, resolvedTopic),
-          demoMode: true,
-        });
-      }
-
       const aiResp = await generateStructuredJSON<
         Omit<CustomRoleplayConfig, "id" | "isCustom" | "topic">
       >(
         "You are FluentAI, creating interactive English roleplay setups in valid JSON.",
-        buildRoleplaySetupPrompt(level, resolvedTopic),
-        userKey
+        buildRoleplaySetupPrompt(level, resolvedTopic)
       );
 
       if (!aiResp.data || !aiResp.data.openingLine || !aiResp.data.personaName) {
         return NextResponse.json({
           lesson: getFallbackCustomRoleplay(level, resolvedTopic),
-          demoMode: true,
-          notice:
-            aiResp.error ||
-            "Respuesta incompleta de la IA; se creó escenario de respaldo.",
+          provider: "local-fallback",
+          fallbackUsed: true,
         });
       }
 
@@ -223,22 +189,15 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         lesson: customConfig,
-        demoMode: false,
+        provider: aiResp.provider,
+        fallbackUsed: false,
       });
     }
 
     // vocabulary
-    if (!hasKey) {
-      return NextResponse.json({
-        lesson: getFallbackVocabulary(level, resolvedTopic),
-        demoMode: true,
-      });
-    }
-
     const aiResp = await generateStructuredJSON<VocabularyLesson>(
       "You are FluentAI, an expert English vocabulary & grammar coach generating structured JSON lessons.",
-      buildVocabularyPrompt(level, resolvedTopic),
-      userKey
+      buildVocabularyPrompt(level, resolvedTopic)
     );
 
     if (
@@ -250,10 +209,8 @@ export async function POST(req: NextRequest) {
     ) {
       return NextResponse.json({
         lesson: getFallbackVocabulary(level, resolvedTopic),
-        demoMode: true,
-        notice:
-          aiResp.error ||
-          "Respuesta incompleta de la IA; se cargó set de respaldo.",
+        provider: "local-fallback",
+        fallbackUsed: true,
       });
     }
 
@@ -263,7 +220,8 @@ export async function POST(req: NextRequest) {
         level,
         topic: aiResp.data.topic || resolvedTopic,
       },
-      demoMode: false,
+      provider: aiResp.provider,
+      fallbackUsed: false,
     });
   } catch {
     return NextResponse.json(
