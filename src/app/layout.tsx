@@ -14,11 +14,9 @@ const THEME_INIT_SCRIPT = `
   try {
     var saved = localStorage.getItem("fluentai_theme_v1");
     var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    if (saved === "dark" || (!saved && prefersDark)) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    var isDark = saved === "dark" || (!saved && prefersDark);
+    document.documentElement.classList.toggle("dark", isDark);
+    document.documentElement.style.colorScheme = isDark ? "dark" : "light";
   } catch (e) {}
 })();
 `;

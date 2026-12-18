@@ -134,16 +134,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const resolvedTheme: ThemeMode =
         savedTheme || (prefersDark ? "dark" : "light");
       setTheme(resolvedTheme);
-      document.documentElement.classList.toggle(
-        "dark",
-        resolvedTheme === "dark"
-      );
     } catch {
       // Fallback cleanly if storage is restricted
     } finally {
       setIsHydrated(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    saveTheme(theme);
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      document.documentElement.style.colorScheme = theme;
+    }
+  }, [theme, isHydrated]);
 
   const persistProfile = useCallback(
     (updater: (prev: UserProfile) => UserProfile) => {
@@ -157,14 +162,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next: ThemeMode = prev === "dark" ? "light" : "dark";
-      saveTheme(next);
-      if (typeof document !== "undefined") {
-        document.documentElement.classList.toggle("dark", next === "dark");
-      }
-      return next;
-    });
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   }, []);
 
   const toggleSound = useCallback(() => {

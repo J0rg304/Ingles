@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateStructuredJSON, generateTextResponse } from "@/lib/ai";
+import { normalizeTeacherFeedback } from "@/lib/json-utils";
 import { buildRoleplayPrompt, buildTutorPrompt } from "@/lib/prompts";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   CEFRLevel,
   RoleplayMessage,
   RoleplayScenarioId,
-  TeacherFeedback,
   TutorMessage,
 } from "@/types";
 
@@ -58,14 +58,14 @@ export async function POST(req: NextRequest) {
         : [];
 
       const aiResp = await generateStructuredJSON<{
-        reply: string;
-        feedback: TeacherFeedback;
+        reply?: string;
+        feedback?: unknown;
       }>(
         "You are FluentAI's bilingual Roleplay Partner & English Teacher. Output valid JSON only.",
         buildRoleplayPrompt(scenario, level, history, message, customScenario)
       );
 
-      if (!aiResp.data || !aiResp.data.reply || !aiResp.data.feedback) {
+      if (!aiResp.data || typeof aiResp.data.reply !== "string" || !aiResp.data.reply.trim()) {
         const status = aiResp.retryAfterSec ? 429 : 503;
         return NextResponse.json(
           {
@@ -80,8 +80,8 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json(
         {
-          reply: aiResp.data.reply,
-          feedback: aiResp.data.feedback,
+          reply: aiResp.data.reply.trim(),
+          feedback: normalizeTeacherFeedback(aiResp.data.feedback, message),
           provider: aiResp.provider,
         },
         { headers: NO_STORE_HEADERS }

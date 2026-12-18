@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Award,
   Check,
@@ -22,6 +22,11 @@ import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
 import { evaluateWritingClient, generateLessonClient } from "@/lib/client-api";
+import {
+  loadModuleSession,
+  makeSessionKey,
+  saveModuleSession,
+} from "@/lib/session-cache";
 import { playLevelComplete } from "@/lib/sound";
 import { speakText } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
@@ -61,12 +66,18 @@ export function WritingModule() {
   } | null>(null);
   const [copiedNative, setCopiedNative] = useState(false);
 
+  const requestIdRef = useRef(0);
+  const initLevelRef = useRef<string | null>(null);
+  const topicRef = useRef(topic);
+  topicRef.current = topic;
+
   useEffect(() => {
     return () => setActiveLessonContext(null);
   }, [setActiveLessonContext]);
 
   const loadPrompt = useCallback(
     async (selectedTopic: string) => {
+      const reqId = ++requestIdRef.current;
       setLoadingLesson(true);
       setLessonError(null);
       setEvaluation(null);
@@ -78,6 +89,8 @@ export function WritingModule() {
           level: profile.level,
           topic: selectedTopic,
         });
+        if (reqId !== requestIdRef.current) return;
+
         if (data.error || !data.lesson || !("promptEn" in data.lesson)) {
           setLessonError({
             message:
@@ -93,15 +106,55 @@ export function WritingModule() {
           `Writing (${data.lesson.level}): "${data.lesson.title}". Prompt: ${data.lesson.promptEn}`
         );
       } catch {
+        if (reqId !== requestIdRef.current) return;
         setLessonError({
           message: "Error de conexión al generar la propuesta de Writing.",
         });
       } finally {
-        setLoadingLesson(false);
+        if (reqId === requestIdRef.current) {
+          setLoadingLesson(false);
+        }
       }
     },
     [profile.level, setActiveLessonContext]
   );
+
+  useEffect(() => {
+    if (initLevelRef.current !== profile.level) {
+      initLevelRef.current = profile.level;
+      const cached = loadModuleSession<{
+        topic: string;
+        lesson: WritingLesson;
+        draft: string;
+        evaluation: WritingEvaluation | null;
+      }>(makeSessionKey("writing", profile.level));
+
+      if (cached?.lesson) {
+        requestIdRef.current += 1;
+        setTopic(cached.topic || cached.lesson.topic);
+        setLesson(cached.lesson);
+        setDraft(cached.draft || "");
+        setEvaluation(cached.evaluation || null);
+        setLessonError(null);
+        setLoadingLesson(false);
+        setActiveLessonContext(
+          `Writing (${cached.lesson.level}): "${cached.lesson.title}". Prompt: ${cached.lesson.promptEn}`
+        );
+      } else {
+        loadPrompt(topicRef.current);
+      }
+    }
+  }, [profile.level, loadPrompt, setActiveLessonContext]);
+
+  useEffect(() => {
+    if (!lesson) return;
+    saveModuleSession(makeSessionKey("writing", profile.level), {
+      topic,
+      lesson,
+      draft,
+      evaluation,
+    });
+  }, [profile.level, topic, lesson, draft, evaluation]);
 
   const wordCount = useMemo(
     () => draft.trim().split(/\s+/).filter(Boolean).length,

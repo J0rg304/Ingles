@@ -26,13 +26,13 @@ import { SettingsModal } from "./SettingsModal";
 import { TutorChatDrawer } from "../tutor/TutorChatDrawer";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/reading", label: "Reading", icon: BookOpen },
-  { href: "/listening", label: "Listening", icon: Headphones },
-  { href: "/writing", label: "Writing", icon: PenTool },
-  { href: "/grammar", label: "Gramática", icon: BookCheck },
-  { href: "/vocabulary", label: "Vocabulario", icon: Brain },
-  { href: "/roleplay", label: "Roleplay", icon: MessageSquare },
+  { href: "/", label: "Dashboard", shortLabel: "Inicio", icon: LayoutDashboard },
+  { href: "/reading", label: "Reading", shortLabel: "Reading", icon: BookOpen },
+  { href: "/listening", label: "Listening", shortLabel: "Listen", icon: Headphones },
+  { href: "/writing", label: "Writing", shortLabel: "Writing", icon: PenTool },
+  { href: "/grammar", label: "Gramática", shortLabel: "Gram.", icon: BookCheck },
+  { href: "/vocabulary", label: "Vocabulario", shortLabel: "Vocab", icon: Brain },
+  { href: "/roleplay", label: "Roleplay", shortLabel: "Roleplay", icon: MessageSquare },
 ];
 
 function ThemeToggleButton({
@@ -77,7 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const levelInfo = CEFR_INFO[profile.level] || CEFR_INFO.A1;
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen bg-[#f8fafc] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {!showFullNav ? (
         <>
           <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/90">
@@ -276,7 +276,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Mobile Bottom Navigation */}
-          <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-2 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:hidden">
+          <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:hidden">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active =
@@ -287,14 +287,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                  className={`flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 text-[10px] font-semibold ${
                     active
-                      ? "text-indigo-600 dark:text-indigo-400"
+                      ? "bg-indigo-50/80 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400"
                       : "text-slate-500 dark:text-slate-400"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="w-full truncate text-center">
+                    {item.shortLabel}
+                  </span>
                 </Link>
               );
             })}

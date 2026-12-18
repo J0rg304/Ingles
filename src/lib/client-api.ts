@@ -3,8 +3,13 @@ import {
   pickSurpriseTopic,
 } from "@/lib/fallback-data";
 import {
+  normalizeGrammarLesson,
+  normalizeListeningLesson,
+  normalizeOpenExamEvaluation,
   normalizeReadingLesson,
+  normalizeTeacherFeedback,
   normalizeVocabularyLesson,
+  normalizeWritingLesson,
   safeParseAIJson,
 } from "@/lib/json-utils";
 import {
@@ -371,29 +376,18 @@ export async function generateLessonClient(payload: {
   }
 
   if (payload.type === "listening") {
-    const ai = await callFreeBrowserJSON<ListeningLesson>(
+    const ai = await callFreeBrowserJSON<unknown>(
       "You are FluentAI, an expert English listening coach generating structured JSON exams.",
       buildListeningPrompt(payload.level, resolvedTopic, format)
     );
-    if (ai.data?.lines?.length && ai.data?.questions?.length) {
-      return {
-        lesson: {
-          ...ai.data,
-          level: payload.level,
-          format,
-          topic: ai.data.topic || resolvedTopic,
-          openQuestions: Array.isArray(ai.data.openQuestions)
-            ? ai.data.openQuestions
-            : [
-                {
-                  id: "loq1",
-                  question: `Summarize in your own words what you heard about ${resolvedTopic}.`,
-                  guidanceEs: "Escribe tu resumen en inglés según el audio.",
-                  minWords: 12,
-                },
-              ],
-        },
-      };
+    const lesson = normalizeListeningLesson(
+      ai.data,
+      payload.level,
+      resolvedTopic,
+      format
+    );
+    if (lesson) {
+      return { lesson };
     }
     return {
       error: ai.error || "No se pudo generar el audio. Pulsa Reintentar.",
@@ -404,23 +398,18 @@ export async function generateLessonClient(payload: {
   if (payload.type === "grammar") {
     const grammarPoint =
       (payload.grammarPoint || "Past Simple vs Present Perfect").trim();
-    const ai = await callFreeBrowserJSON<GrammarLesson>(
+    const ai = await callFreeBrowserJSON<unknown>(
       "You are FluentAI, an expert English grammar instructor generating structured JSON lessons.",
       buildGrammarPrompt(payload.level, grammarPoint, resolvedTopic)
     );
-    if (ai.data?.explanationEs && ai.data?.mcqQuestions?.length) {
-      return {
-        lesson: {
-          ...ai.data,
-          level: payload.level,
-          grammarPoint: ai.data.grammarPoint || grammarPoint,
-          topic: ai.data.topic || resolvedTopic,
-          examples: Array.isArray(ai.data.examples) ? ai.data.examples : [],
-          transformTasks: Array.isArray(ai.data.transformTasks)
-            ? ai.data.transformTasks
-            : [],
-        },
-      };
+    const lesson = normalizeGrammarLesson(
+      ai.data,
+      payload.level,
+      grammarPoint,
+      resolvedTopic
+    );
+    if (lesson) {
+      return { lesson };
     }
     return {
       error:
@@ -430,22 +419,13 @@ export async function generateLessonClient(payload: {
   }
 
   if (payload.type === "writing") {
-    const ai = await callFreeBrowserJSON<WritingLesson>(
+    const ai = await callFreeBrowserJSON<unknown>(
       "You are FluentAI, an expert English writing instructor generating structured JSON tasks.",
       buildWritingPrompt(payload.level, resolvedTopic)
     );
-    if (ai.data?.promptEn && ai.data?.title) {
-      return {
-        lesson: {
-          ...ai.data,
-          level: payload.level,
-          topic: ai.data.topic || resolvedTopic,
-          targetKeywords: Array.isArray(ai.data.targetKeywords)
-            ? ai.data.targetKeywords
-            : [],
-          tipsEs: Array.isArray(ai.data.tipsEs) ? ai.data.tipsEs : [],
-        },
-      };
+    const lesson = normalizeWritingLesson(ai.data, payload.level, resolvedTopic);
+    if (lesson) {
+      return { lesson };
     }
     return {
       error: ai.error || "No se pudo generar la propuesta de Writing.",
@@ -631,13 +611,14 @@ export async function evaluateExamClient(payload: {
   const limitErr = checkClientRateLimit();
   if (limitErr) return { error: limitErr, retryAfterSec: 15 };
 
-  const ai = await callFreeBrowserJSON<OpenExamEvaluation>(
+  const ai = await callFreeBrowserJSON<unknown>(
     "You are FluentAI's expert bilingual English examiner. Output valid JSON only.",
     buildExamEvaluationPrompt(payload)
   );
 
-  if (ai.data && Array.isArray(ai.data.items) && ai.data.items.length > 0) {
-    return { evaluation: ai.data };
+  const evaluation = normalizeOpenExamEvaluation(ai.data, payload.items);
+  if (evaluation) {
+    return { evaluation };
   }
 
   return {
@@ -698,8 +679,8 @@ export async function sendChatClient(payload: {
     const scenario = payload.scenario || "job-interview";
     const history = payload.history as RoleplayMessage[];
     const ai = await callFreeBrowserJSON<{
-      reply: string;
-      feedback: TeacherFeedback;
+      reply?: string;
+      feedback?: unknown;
     }>(
       "You are FluentAI's bilingual Roleplay Partner & English Teacher. Output valid JSON only.",
       buildRoleplayPrompt(
@@ -711,8 +692,11 @@ export async function sendChatClient(payload: {
       )
     );
 
-    if (ai.data?.reply && ai.data?.feedback) {
-      return ai.data;
+    if (typeof ai.data?.reply === "string" && ai.data.reply.trim()) {
+      return {
+        reply: ai.data.reply.trim(),
+        feedback: normalizeTeacherFeedback(ai.data.feedback, payload.message),
+      };
     }
     return {
       error:

@@ -1,11 +1,18 @@
 import {
   CEFRLevel,
   ComprehensionQuestion,
+  DialogueLine,
   FillBlankItem,
   FlashcardItem,
+  GrammarLesson,
+  ListeningLesson,
+  OpenAnswerEvaluationItem,
+  OpenExamEvaluation,
   OpenQuestion,
   ReadingLesson,
+  TeacherFeedback,
   VocabularyLesson,
+  WritingLesson,
 } from "@/types";
 
 function extractBalancedJsonObject(input: string): string {
@@ -443,5 +450,405 @@ export function normalizeVocabularyLesson(
     flashcards,
     fillBlanks,
     sentencePrompts,
+  };
+}
+
+function normalizeMcqList(rawList: unknown): ComprehensionQuestion[] {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .map((q, idx): ComprehensionQuestion | null => {
+      if (!q || typeof q !== "object") return null;
+      const qObj = q as Record<string, unknown>;
+      const qText = typeof qObj.question === "string" ? qObj.question.trim() : "";
+      const opts = Array.isArray(qObj.options)
+        ? qObj.options.map((o) => String(o ?? "").trim()).filter(Boolean)
+        : [];
+      if (!qText || opts.length < 2) return null;
+
+      const rawIdx = Number(qObj.correctIndex);
+      const correctIndex =
+        Number.isFinite(rawIdx) && rawIdx >= 0 && rawIdx < opts.length
+          ? rawIdx
+          : 0;
+
+      return {
+        id:
+          typeof qObj.id === "string" && qObj.id.trim()
+            ? qObj.id.trim()
+            : `q${idx + 1}`,
+        question: qText,
+        options: opts.slice(0, 4),
+        correctIndex,
+        explanation:
+          typeof qObj.explanation === "string" && qObj.explanation.trim()
+            ? qObj.explanation.trim()
+            : "Revisa la explicación correspondiente.",
+      };
+    })
+    .filter((q): q is ComprehensionQuestion => q !== null);
+}
+
+export function normalizeListeningLesson(
+  raw: unknown,
+  level: CEFRLevel,
+  resolvedTopic: string,
+  format: "dialogue" | "monologue"
+): ListeningLesson | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+
+  const rawLines = Array.isArray(obj.lines) ? obj.lines : [];
+  const lines: DialogueLine[] = rawLines
+    .map((item): DialogueLine | null => {
+      if (typeof item === "string" && item.trim()) {
+        return { speaker: "Speaker", text: item.trim() };
+      }
+      if (!item || typeof item !== "object") return null;
+      const lObj = item as Record<string, unknown>;
+      const text = typeof lObj.text === "string" ? lObj.text.trim() : "";
+      if (!text) return null;
+      return {
+        speaker:
+          typeof lObj.speaker === "string" && lObj.speaker.trim()
+            ? lObj.speaker.trim()
+            : "Speaker",
+        text,
+      };
+    })
+    .filter((l): l is DialogueLine => l !== null);
+
+  const questions = normalizeMcqList(obj.questions);
+  if (lines.length < 2 || questions.length === 0) {
+    return null;
+  }
+
+  const rawOpen = Array.isArray(obj.openQuestions) ? obj.openQuestions : [];
+  let openQuestions: OpenQuestion[] = rawOpen
+    .map((oq, idx): OpenQuestion | null => {
+      if (!oq || typeof oq !== "object") return null;
+      const oObj = oq as Record<string, unknown>;
+      const question =
+        typeof oObj.question === "string" ? oObj.question.trim() : "";
+      if (!question) return null;
+      const minW = Number(oObj.minWords);
+      return {
+        id:
+          typeof oObj.id === "string" && oObj.id.trim()
+            ? oObj.id.trim()
+            : `loq${idx + 1}`,
+        question,
+        guidanceEs:
+          typeof oObj.guidanceEs === "string" && oObj.guidanceEs.trim()
+            ? oObj.guidanceEs.trim()
+            : "Escribe tu respuesta en inglés según lo escuchado.",
+        minWords:
+          Number.isFinite(minW) && minW >= 5
+            ? minW
+            : level === "A1" || level === "A2"
+              ? 12
+              : 18,
+      };
+    })
+    .filter((oq): oq is OpenQuestion => oq !== null);
+
+  if (openQuestions.length === 0) {
+    const minWords = level === "A1" || level === "A2" ? 12 : 18;
+    openQuestions = [
+      {
+        id: "loq1",
+        question: `Summarize in your own words what was discussed about ${resolvedTopic}.`,
+        guidanceEs: "Escribe tu resumen en inglés según el audio escuchado.",
+        minWords,
+      },
+      {
+        id: "loq2",
+        question: `What is your opinion about the main point of this audio on ${resolvedTopic}?`,
+        guidanceEs: "Expresa tu opinión en inglés basándote en el audio.",
+        minWords,
+      },
+    ];
+  }
+
+  return {
+    title:
+      typeof obj.title === "string" && obj.title.trim()
+        ? obj.title.trim()
+        : `Listening: ${resolvedTopic}`,
+    topic:
+      typeof obj.topic === "string" && obj.topic.trim()
+        ? obj.topic.trim()
+        : resolvedTopic,
+    format,
+    level,
+    contextEs:
+      typeof obj.contextEs === "string" && obj.contextEs.trim()
+        ? obj.contextEs.trim()
+        : `Escucharás un audio en inglés sobre ${resolvedTopic}.`,
+    lines,
+    questions,
+    openQuestions,
+  };
+}
+
+export function normalizeGrammarLesson(
+  raw: unknown,
+  level: CEFRLevel,
+  grammarPoint: string,
+  resolvedTopic: string
+): GrammarLesson | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+
+  const explanationEs =
+    typeof obj.explanationEs === "string" ? obj.explanationEs.trim() : "";
+  const mcqQuestions = normalizeMcqList(obj.mcqQuestions);
+  if (!explanationEs || mcqQuestions.length === 0) {
+    return null;
+  }
+
+  const rawExamples = Array.isArray(obj.examples) ? obj.examples : [];
+  const examples = rawExamples
+    .map((ex) => {
+      if (!ex || typeof ex !== "object") return null;
+      const eObj = ex as Record<string, unknown>;
+      const en = typeof eObj.en === "string" ? eObj.en.trim() : "";
+      const es = typeof eObj.es === "string" ? eObj.es.trim() : "";
+      if (!en) return null;
+      return {
+        en,
+        es: es || "Ejemplo aplicado al tema.",
+        highlight:
+          typeof eObj.highlight === "string" ? eObj.highlight.trim() : "",
+      };
+    })
+    .filter((ex): ex is NonNullable<typeof ex> => ex !== null);
+
+  const rawTransforms = Array.isArray(obj.transformTasks)
+    ? obj.transformTasks
+    : [];
+  let transformTasks: GrammarLesson["transformTasks"] = rawTransforms
+    .map((t, idx): GrammarLesson["transformTasks"][number] | null => {
+      if (!t || typeof t !== "object") return null;
+      const tObj = t as Record<string, unknown>;
+      const instructionEn =
+        typeof tObj.instructionEn === "string" ? tObj.instructionEn.trim() : "";
+      if (!instructionEn) return null;
+      return {
+        id:
+          typeof tObj.id === "string" && tObj.id.trim()
+            ? tObj.id.trim()
+            : `gt${idx + 1}`,
+        instructionEn,
+        instructionEs:
+          typeof tObj.instructionEs === "string" && tObj.instructionEs.trim()
+            ? tObj.instructionEs.trim()
+            : "Escribe o transforma la frase en inglés.",
+        sourceSentence:
+          typeof tObj.sourceSentence === "string" && tObj.sourceSentence.trim()
+            ? tObj.sourceSentence.trim()
+            : undefined,
+        targetGrammar:
+          typeof tObj.targetGrammar === "string" && tObj.targetGrammar.trim()
+            ? tObj.targetGrammar.trim()
+            : grammarPoint,
+      };
+    })
+    .filter((t): t is GrammarLesson["transformTasks"][number] => t !== null);
+
+  if (transformTasks.length === 0) {
+    transformTasks = [
+      {
+        id: "gt1",
+        instructionEn: `Write an original English sentence about ${resolvedTopic} using ${grammarPoint}.`,
+        instructionEs: `Redacta una frase propia en inglés sobre ${resolvedTopic} aplicando ${grammarPoint}.`,
+        targetGrammar: grammarPoint,
+      },
+      {
+        id: "gt2",
+        instructionEn: `Write a second sentence (negative or question) about ${resolvedTopic} with ${grammarPoint}.`,
+        instructionEs: `Escribe una segunda frase en forma negativa o pregunta sobre ${resolvedTopic}.`,
+        targetGrammar: grammarPoint,
+      },
+    ];
+  }
+
+  return {
+    title:
+      typeof obj.title === "string" && obj.title.trim()
+        ? obj.title.trim()
+        : `${grammarPoint} aplicado a ${resolvedTopic}`,
+    grammarPoint:
+      typeof obj.grammarPoint === "string" && obj.grammarPoint.trim()
+        ? obj.grammarPoint.trim()
+        : grammarPoint,
+    topic:
+      typeof obj.topic === "string" && obj.topic.trim()
+        ? obj.topic.trim()
+        : resolvedTopic,
+    level,
+    explanationEs,
+    structureFormula:
+      typeof obj.structureFormula === "string" && obj.structureFormula.trim()
+        ? obj.structureFormula.trim()
+        : grammarPoint,
+    examples,
+    mcqQuestions,
+    transformTasks,
+  };
+}
+
+export function normalizeWritingLesson(
+  raw: unknown,
+  level: CEFRLevel,
+  resolvedTopic: string
+): WritingLesson | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+
+  const title = typeof obj.title === "string" ? obj.title.trim() : "";
+  const promptEn = typeof obj.promptEn === "string" ? obj.promptEn.trim() : "";
+  if (!title || !promptEn) return null;
+
+  const minRaw = Number(obj.minWords);
+  const maxRaw = Number(obj.maxWords);
+  const minWords = Number.isFinite(minRaw) && minRaw >= 20 ? minRaw : 70;
+  const maxWords =
+    Number.isFinite(maxRaw) && maxRaw >= minWords + 20 ? maxRaw : minWords + 60;
+
+  return {
+    title,
+    topic:
+      typeof obj.topic === "string" && obj.topic.trim()
+        ? obj.topic.trim()
+        : resolvedTopic,
+    level,
+    taskTypeEs:
+      typeof obj.taskTypeEs === "string" && obj.taskTypeEs.trim()
+        ? obj.taskTypeEs.trim()
+        : "Redacción guiada",
+    promptEn,
+    promptEs:
+      typeof obj.promptEs === "string" && obj.promptEs.trim()
+        ? obj.promptEs.trim()
+        : `Escribe un texto breve en inglés sobre ${resolvedTopic}.`,
+    minWords,
+    maxWords,
+    targetKeywords: Array.isArray(obj.targetKeywords)
+      ? obj.targetKeywords.map((k) => String(k ?? "").trim()).filter(Boolean)
+      : [],
+    tipsEs: Array.isArray(obj.tipsEs)
+      ? obj.tipsEs.map((t) => String(t ?? "").trim()).filter(Boolean)
+      : [],
+  };
+}
+
+export function normalizeOpenExamEvaluation(
+  raw: unknown,
+  requestedItems: { id: string; userAnswer: string }[]
+): OpenExamEvaluation | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  if (rawItems.length === 0) return null;
+
+  const items: OpenAnswerEvaluationItem[] = rawItems
+    .map((entry, idx): OpenAnswerEvaluationItem | null => {
+      if (!entry || typeof entry !== "object") return null;
+      const eObj = entry as Record<string, unknown>;
+      const fallbackReq = requestedItems[idx];
+      const id =
+        typeof eObj.id === "string" && eObj.id.trim()
+          ? eObj.id.trim()
+          : fallbackReq?.id || `item-${idx + 1}`;
+      const scoreRaw = Number(eObj.score);
+      const score = Number.isFinite(scoreRaw)
+        ? Math.max(0, Math.min(10, Math.round(scoreRaw * 10) / 10))
+        : 7;
+
+      const origAnswer =
+        requestedItems.find((r) => r.id === id)?.userAnswer ||
+        fallbackReq?.userAnswer ||
+        "";
+
+      const correctedAnswer =
+        typeof eObj.correctedAnswer === "string" && eObj.correctedAnswer.trim()
+          ? eObj.correctedAnswer.trim()
+          : origAnswer;
+      const improvedVersion =
+        typeof eObj.improvedVersion === "string" && eObj.improvedVersion.trim()
+          ? eObj.improvedVersion.trim()
+          : correctedAnswer;
+      const feedbackEs =
+        typeof eObj.feedbackEs === "string" && eObj.feedbackEs.trim()
+          ? eObj.feedbackEs.trim()
+          : "Respuesta revisada correctamente por la IA.";
+
+      return {
+        id,
+        score,
+        matchesSource: eObj.matchesSource !== false,
+        isGrammaticallyCorrect: Boolean(eObj.isGrammaticallyCorrect),
+        correctedAnswer,
+        improvedVersion,
+        feedbackEs,
+        grammarNotesEs: Array.isArray(eObj.grammarNotesEs)
+          ? eObj.grammarNotesEs
+              .map((n) => String(n ?? "").trim())
+              .filter(Boolean)
+          : [],
+      };
+    })
+    .filter((i): i is OpenAnswerEvaluationItem => i !== null);
+
+  if (items.length === 0) return null;
+
+  const overallRaw = Number(obj.overallScore);
+  const avgScore =
+    items.reduce((sum, item) => sum + item.score, 0) / items.length;
+  const overallScore = Number.isFinite(overallRaw)
+    ? Math.max(0, Math.min(10, Math.round(overallRaw * 10) / 10))
+    : Math.round(avgScore * 10) / 10;
+
+  return {
+    overallScore,
+    summaryEs:
+      typeof obj.summaryEs === "string" && obj.summaryEs.trim()
+        ? obj.summaryEs.trim()
+        : "Evaluación completada con sugerencias personalizadas.",
+    items,
+  };
+}
+
+export function normalizeTeacherFeedback(
+  raw: unknown,
+  fallbackSentence = ""
+): TeacherFeedback {
+  const obj =
+    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const labelRaw = String(obj.scoreLabel ?? "").trim();
+  const scoreLabel: TeacherFeedback["scoreLabel"] =
+    labelRaw === "Excelente" ||
+    labelRaw === "Muy bien" ||
+    labelRaw === "Mejorable"
+      ? labelRaw
+      : obj.isCorrect === true
+        ? "Muy bien"
+        : "Mejorable";
+
+  return {
+    isCorrect: Boolean(obj.isCorrect),
+    scoreLabel,
+    correctedVersion:
+      typeof obj.correctedVersion === "string" && obj.correctedVersion.trim()
+        ? obj.correctedVersion.trim()
+        : fallbackSentence,
+    explanationEs:
+      typeof obj.explanationEs === "string" && obj.explanationEs.trim()
+        ? obj.explanationEs.trim()
+        : "Buen intento. Revisa la sugerencia para sonar aún más natural.",
+    naturalTipEs:
+      typeof obj.naturalTipEs === "string" && obj.naturalTipEs.trim()
+        ? obj.naturalTipEs.trim()
+        : "",
   };
 }

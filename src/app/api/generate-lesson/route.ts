@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateStructuredJSON } from "@/lib/ai";
 import { pickSurpriseTopic } from "@/lib/fallback-data";
 import {
+  normalizeGrammarLesson,
+  normalizeListeningLesson,
   normalizeReadingLesson,
   normalizeVocabularyLesson,
+  normalizeWritingLesson,
 } from "@/lib/json-utils";
 import {
   buildGrammarPrompt,
@@ -14,13 +17,7 @@ import {
   buildWritingPrompt,
 } from "@/lib/prompts";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
-import {
-  CEFRLevel,
-  CustomRoleplayConfig,
-  GrammarLesson,
-  ListeningLesson,
-  WritingLesson,
-} from "@/types";
+import { CEFRLevel, CustomRoleplayConfig } from "@/types";
 
 export const dynamic = "force-dynamic";
 
@@ -97,44 +94,24 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "listening") {
-      const aiResp = await generateStructuredJSON<ListeningLesson>(
+      const aiResp = await generateStructuredJSON<unknown>(
         "You are FluentAI, an expert English listening coach generating structured JSON exams.",
         buildListeningPrompt(level, resolvedTopic, format)
       );
 
-      if (
-        !aiResp.data ||
-        !Array.isArray(aiResp.data.lines) ||
-        aiResp.data.lines.length === 0 ||
-        !Array.isArray(aiResp.data.questions) ||
-        aiResp.data.questions.length === 0
-      ) {
+      const lesson = normalizeListeningLesson(
+        aiResp.data,
+        level,
+        resolvedTopic,
+        format
+      );
+      if (!lesson) {
         return aiUnavailableResponse(aiResp.error, aiResp.retryAfterSec);
       }
 
-      const openQuestions =
-        Array.isArray(aiResp.data.openQuestions) &&
-        aiResp.data.openQuestions.length > 0
-          ? aiResp.data.openQuestions
-          : [
-              {
-                id: "loq1",
-                question: `Summarize in your own words what was discussed about ${resolvedTopic}.`,
-                guidanceEs:
-                  "Escribe tu resumen en inglés según el audio escuchado.",
-                minWords: 12,
-              },
-            ];
-
       return NextResponse.json(
         {
-          lesson: {
-            ...aiResp.data,
-            level,
-            format,
-            topic: aiResp.data.topic || resolvedTopic,
-            openQuestions,
-          },
+          lesson,
           provider: aiResp.provider,
         },
         { headers: NO_STORE_HEADERS }
@@ -144,34 +121,24 @@ export async function POST(req: NextRequest) {
     if (type === "grammar") {
       const grammarPoint =
         (body?.grammarPoint || "Past Simple vs Present Perfect").trim();
-      const aiResp = await generateStructuredJSON<GrammarLesson>(
+      const aiResp = await generateStructuredJSON<unknown>(
         "You are FluentAI, an expert English grammar instructor generating structured JSON lessons.",
         buildGrammarPrompt(level, grammarPoint, resolvedTopic)
       );
 
-      if (
-        !aiResp.data ||
-        !aiResp.data.explanationEs ||
-        !Array.isArray(aiResp.data.mcqQuestions) ||
-        aiResp.data.mcqQuestions.length === 0
-      ) {
+      const lesson = normalizeGrammarLesson(
+        aiResp.data,
+        level,
+        grammarPoint,
+        resolvedTopic
+      );
+      if (!lesson) {
         return aiUnavailableResponse(aiResp.error, aiResp.retryAfterSec);
       }
 
       return NextResponse.json(
         {
-          lesson: {
-            ...aiResp.data,
-            level,
-            grammarPoint: aiResp.data.grammarPoint || grammarPoint,
-            topic: aiResp.data.topic || resolvedTopic,
-            examples: Array.isArray(aiResp.data.examples)
-              ? aiResp.data.examples
-              : [],
-            transformTasks: Array.isArray(aiResp.data.transformTasks)
-              ? aiResp.data.transformTasks
-              : [],
-          },
+          lesson,
           provider: aiResp.provider,
         },
         { headers: NO_STORE_HEADERS }
@@ -179,26 +146,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (type === "writing") {
-      const aiResp = await generateStructuredJSON<WritingLesson>(
+      const aiResp = await generateStructuredJSON<unknown>(
         "You are FluentAI, an expert English writing instructor generating structured JSON tasks.",
         buildWritingPrompt(level, resolvedTopic)
       );
 
-      if (!aiResp.data || !aiResp.data.promptEn || !aiResp.data.title) {
+      const lesson = normalizeWritingLesson(aiResp.data, level, resolvedTopic);
+      if (!lesson) {
         return aiUnavailableResponse(aiResp.error, aiResp.retryAfterSec);
       }
 
       return NextResponse.json(
         {
-          lesson: {
-            ...aiResp.data,
-            level,
-            topic: aiResp.data.topic || resolvedTopic,
-            targetKeywords: Array.isArray(aiResp.data.targetKeywords)
-              ? aiResp.data.targetKeywords
-              : [],
-            tipsEs: Array.isArray(aiResp.data.tipsEs) ? aiResp.data.tipsEs : [],
-          },
+          lesson,
           provider: aiResp.provider,
         },
         { headers: NO_STORE_HEADERS }

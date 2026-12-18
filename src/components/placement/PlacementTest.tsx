@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Award,
@@ -125,7 +125,7 @@ export function PlacementTest() {
     }
   };
 
-  const handleNext = async () => {
+  const handleNext = useCallback(async () => {
     if (selectedOption === null) return;
 
     const isCorrect = selectedOption === currentQuestion.correctIndex;
@@ -174,7 +174,26 @@ export function PlacementTest() {
     setCurrentQuestion(nextQ);
     setSelectedOption(null);
     setShowInstantFeedback(false);
-  };
+  }, [
+    answers,
+    currentQuestion,
+    difficultyIndex,
+    selectedOption,
+    soundEnabled,
+    usedIds,
+  ]);
+
+  useEffect(() => {
+    if (stage !== "testing" || !showInstantFeedback) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleNext();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stage, showInstantFeedback, handleNext]);
 
   const currentNumber = answers.length + 1;
   const progressPercent = useMemo(

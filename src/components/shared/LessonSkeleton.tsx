@@ -14,14 +14,27 @@ const GENERATION_STEPS = [
   "Preparando ejercicios interactivos...",
 ];
 
+const QUICK_STUDY_TIPS = [
+  "Consejo: Leer en voz alta mejora fluidez y pronunciación al mismo tiempo.",
+  "Consejo: Aprende palabras dentro de frases completas, no sueltas.",
+  "Consejo: 15 minutos diarios constantes superan a 2 horas una vez por semana.",
+];
+
 export function LessonSkeleton({ title, subtitle }: LessonSkeletonProps) {
   const [stepIdx, setStepIdx] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
     const id = setInterval(() => {
       setStepIdx((prev) => (prev + 1) % GENERATION_STEPS.length);
     }, 1500);
-    return () => clearInterval(id);
+    const secId = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => {
+      clearInterval(id);
+      clearInterval(secId);
+    };
   }, []);
 
   return (
@@ -44,10 +57,19 @@ export function LessonSkeleton({ title, subtitle }: LessonSkeletonProps) {
           </div>
         </div>
 
-        <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
-          {GENERATION_STEPS[stepIdx]}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            {elapsedSec}s
+          </span>
+          <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+            {GENERATION_STEPS[stepIdx]}
+          </span>
+        </div>
       </div>
+
+      <p className="rounded-xl bg-indigo-50/50 px-3.5 py-2 text-xs font-medium text-indigo-900/80 dark:bg-indigo-950/30 dark:text-indigo-200/80">
+        {QUICK_STUDY_TIPS[stepIdx % QUICK_STUDY_TIPS.length]}
+      </p>
 
       <div className="animate-pulse space-y-4">
         <div className="h-6 w-2/3 rounded-lg bg-slate-200 dark:bg-slate-800" />

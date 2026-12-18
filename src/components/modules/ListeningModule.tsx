@@ -24,6 +24,11 @@ import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
 import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
+import {
+  loadModuleSession,
+  makeSessionKey,
+  saveModuleSession,
+} from "@/lib/session-cache";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import {
   AccentType,
@@ -67,6 +72,12 @@ export function ListeningModule() {
   const [showTranscript, setShowTranscript] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(true);
   const stopPlaybackRef = useRef<(() => void) | null>(null);
+  const requestIdRef = useRef(0);
+  const initLevelRef = useRef<string | null>(null);
+  const topicRef = useRef(topic);
+  topicRef.current = topic;
+  const formatRef = useRef(format);
+  formatRef.current = format;
 
   // Part 1: MCQ
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -101,6 +112,7 @@ export function ListeningModule() {
 
   const loadLesson = useCallback(
     async (selectedTopic: string, selectedFormat: "dialogue" | "monologue") => {
+      const reqId = ++requestIdRef.current;
       stopAudio();
       setLoading(true);
       setErrorState(null);
@@ -119,6 +131,8 @@ export function ListeningModule() {
           topic: selectedTopic,
           format: selectedFormat,
         });
+        if (reqId !== requestIdRef.current) return;
+
         if (data.error || !data.lesson || !("lines" in data.lesson)) {
           setErrorState({
             message:
@@ -133,15 +147,64 @@ export function ListeningModule() {
           `Listening (${data.lesson.level}): "${data.lesson.title}". Contexto: ${data.lesson.contextEs}`
         );
       } catch {
+        if (reqId !== requestIdRef.current) return;
         setErrorState({
           message: "Error de conexión al generar el audio.",
         });
       } finally {
-        setLoading(false);
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [profile.level, setActiveLessonContext, stopAudio]
   );
+
+  useEffect(() => {
+    if (initLevelRef.current !== profile.level) {
+      initLevelRef.current = profile.level;
+      const cached = loadModuleSession<{
+        topic: string;
+        format: "dialogue" | "monologue";
+        lesson: ListeningLesson;
+        answers: Record<string, number>;
+        mcqXpSaved: boolean;
+        openAnswers: Record<string, string>;
+        openEval: OpenExamEvaluation | null;
+      }>(makeSessionKey("listening", profile.level));
+
+      if (cached?.lesson) {
+        requestIdRef.current += 1;
+        setTopic(cached.topic || cached.lesson.topic);
+        setFormat(cached.format || cached.lesson.format || "dialogue");
+        setLesson(cached.lesson);
+        setAnswers(cached.answers || {});
+        setMcqXpSaved(Boolean(cached.mcqXpSaved));
+        setOpenAnswers(cached.openAnswers || {});
+        setOpenEval(cached.openEval || null);
+        setErrorState(null);
+        setLoading(false);
+        setActiveLessonContext(
+          `Listening (${cached.lesson.level}): "${cached.lesson.title}". Contexto: ${cached.lesson.contextEs}`
+        );
+      } else {
+        loadLesson(topicRef.current, formatRef.current);
+      }
+    }
+  }, [profile.level, loadLesson, setActiveLessonContext]);
+
+  useEffect(() => {
+    if (!lesson) return;
+    saveModuleSession(makeSessionKey("listening", profile.level), {
+      topic,
+      format,
+      lesson,
+      answers,
+      mcqXpSaved,
+      openAnswers,
+      openEval,
+    });
+  }, [profile.level, topic, format, lesson, answers, mcqXpSaved, openAnswers, openEval]);
 
   const startFromLine = (
     startIndex: number,

@@ -201,18 +201,20 @@ export function buildGrammarPrompt(
 ): string {
   const nonce = requestNonce();
   return `Generation ID: ${nonce}. You are FluentAI, an expert English Grammar coach for Spanish-speaking learners.
-Create a focused, interactive Grammar lesson & mixed exam on "${grammarPoint}" applied to the theme "${topic}", calibrated strictly to CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
+Create a focused, compact interactive Grammar lesson & mixed exam on "${grammarPoint}" applied to "${topic}", calibrated strictly to CEFR level ${level} (${LEVEL_GUIDELINES[level]}).
 
 Requirements:
-1. "explanationEs": Clear, practical explanation in Spanish of how "${grammarPoint}" works, including common mistakes Spanish speakers make.
-2. "structureFormula": Concise formula/pattern string (e.g., "If + Past Simple, ... would + infinitive").
-3. "examples": 3 to 4 example sentences themed around "${topic}" with "en", "es", and "highlight" (the key grammar tokens).
-4. "mcqQuestions": Exactly 4 multiple-choice grammar questions themed around "${topic}", with Spanish explanations.
-5. "transformTasks": Exactly 3 open sentence-writing or sentence-transformation tasks where the student must write/rewrite a sentence in English applying "${grammarPoint}" to "${topic}".
+1. CRITICAL LANGUAGE RULE: Even if "${topic}" is written in Spanish, ALL "examples.en", "examples.highlight", "mcqQuestions.question", "mcqQuestions.options", and "transformTasks.instructionEn" / "sourceSentence" MUST be in natural ENGLISH. Only "title", "explanationEs", "examples.es", "mcqQuestions.explanation", and "transformTasks.instructionEs" are in Spanish.
+2. Keep strings concise (no unescaped double quotes inside values; use single quotes if needed).
+3. "explanationEs": Clear, practical explanation in Spanish of how "${grammarPoint}" works and common mistakes.
+4. "structureFormula": Concise formula/pattern string.
+5. "examples": 3 short English example sentences themed around "${topic}" with "en", "es", and "highlight".
+6. "mcqQuestions": Exactly 4 multiple-choice grammar questions in English themed around "${topic}", with brief Spanish "explanation".
+7. "transformTasks": Exactly 3 open sentence-writing or transformation tasks in English applying "${grammarPoint}" to "${topic}".
 
-Return ONLY valid JSON matching this schema:
+Return ONLY a single compact valid JSON object (no markdown fences):
 {
-  "title": "Descriptive title in Spanish",
+  "title": "Título descriptivo en español",
   "grammarPoint": "${grammarPoint}",
   "topic": "${topic}",
   "level": "${level}",
@@ -227,7 +229,7 @@ Return ONLY valid JSON matching this schema:
       "question": "Choose the correct option: ...",
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 0,
-      "explanation": "Explicación en español..."
+      "explanation": "Explicación breve en español."
     }
   ],
   "transformTasks": [
@@ -235,7 +237,7 @@ Return ONLY valid JSON matching this schema:
       "id": "gt1",
       "instructionEn": "Rewrite or write a sentence using ${grammarPoint} about ${topic}.",
       "instructionEs": "Instrucción clara en español.",
-      "sourceSentence": "Optional base sentence to transform in English",
+      "sourceSentence": "Optional base sentence in English",
       "targetGrammar": "${grammarPoint}"
     }
   ]

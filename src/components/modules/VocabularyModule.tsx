@@ -27,6 +27,11 @@ import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
 import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
+import {
+  loadModuleSession,
+  makeSessionKey,
+  saveModuleSession,
+} from "@/lib/session-cache";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import { speakText } from "@/lib/speech";
 import {
@@ -174,9 +179,65 @@ export function VocabularyModule() {
   useEffect(() => {
     if (initLevelRef.current !== profile.level) {
       initLevelRef.current = profile.level;
-      loadLesson(topicRef.current);
+      const cached = loadModuleSession<{
+        topic: string;
+        lesson: VocabularyLesson;
+        tab: "flashcards" | "fillblanks" | "sentences" | "bank";
+        cardIndex: number;
+        blankInputs: Record<string, string>;
+        checkedBlanks: Record<string, boolean>;
+        fillXpAwarded: boolean;
+        sentenceInputs: Record<string, string>;
+        sentenceEval: OpenExamEvaluation | null;
+      }>(makeSessionKey("vocabulary", profile.level));
+
+      if (cached?.lesson) {
+        requestIdRef.current += 1;
+        setTopic(cached.topic || cached.lesson.topic);
+        setLesson(cached.lesson);
+        setTab(cached.tab || "flashcards");
+        setCardIndex(cached.cardIndex || 0);
+        setBlankInputs(cached.blankInputs || {});
+        setCheckedBlanks(cached.checkedBlanks || {});
+        setFillXpAwarded(Boolean(cached.fillXpAwarded));
+        setSentenceInputs(cached.sentenceInputs || {});
+        setSentenceEval(cached.sentenceEval || null);
+        setErrorState(null);
+        setLoading(false);
+        setActiveLessonContext(
+          `Vocabulario (${cached.lesson.level}): ${cached.lesson.topic} — ${cached.lesson.grammarFocus}`
+        );
+      } else {
+        loadLesson(topicRef.current);
+      }
     }
-  }, [profile.level, loadLesson]);
+  }, [profile.level, loadLesson, setActiveLessonContext]);
+
+  useEffect(() => {
+    if (!lesson) return;
+    saveModuleSession(makeSessionKey("vocabulary", profile.level), {
+      topic,
+      lesson,
+      tab,
+      cardIndex,
+      blankInputs,
+      checkedBlanks,
+      fillXpAwarded,
+      sentenceInputs,
+      sentenceEval,
+    });
+  }, [
+    profile.level,
+    topic,
+    lesson,
+    tab,
+    cardIndex,
+    blankInputs,
+    checkedBlanks,
+    fillXpAwarded,
+    sentenceInputs,
+    sentenceEval,
+  ]);
 
   const currentCard = lesson?.flashcards[cardIndex];
 

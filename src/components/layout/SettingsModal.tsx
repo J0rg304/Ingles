@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Moon,
@@ -32,6 +32,15 @@ export function SettingsModal() {
   } = useApp();
 
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, setSettingsOpen]);
 
   if (!settingsOpen) return null;
 

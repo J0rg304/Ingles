@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookCheck,
   CheckCircle2,
@@ -18,6 +18,11 @@ import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
 import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
+import {
+  loadModuleSession,
+  makeSessionKey,
+  saveModuleSession,
+} from "@/lib/session-cache";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import { speakText } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
@@ -76,54 +81,121 @@ export function GrammarModule() {
     retryAfterSec?: number;
   } | null>(null);
 
+  const requestIdRef = useRef(0);
+  const initLevelRef = useRef<string | null>(null);
+  const grammarPointRef = useRef(grammarPoint);
+  grammarPointRef.current = grammarPoint;
+  const topicRef = useRef(topic);
+  topicRef.current = topic;
+
   useEffect(() => {
     return () => setActiveLessonContext(null);
   }, [setActiveLessonContext]);
 
-  const loadLesson = async (
-    selectedPoint: string,
-    selectedTopic: string
-  ) => {
-    setLoading(true);
-    setErrorState(null);
-    setMcqAnswers({});
-    setMcqXpSaved(false);
-    setWrittenAnswers({});
-    setWrittenEval(null);
-    setEvalError(null);
+  const loadLesson = useCallback(
+    async (selectedPoint: string, selectedTopic: string) => {
+      const reqId = ++requestIdRef.current;
+      setLoading(true);
+      setErrorState(null);
+      setMcqAnswers({});
+      setMcqXpSaved(false);
+      setWrittenAnswers({});
+      setWrittenEval(null);
+      setEvalError(null);
 
-    try {
-      const data = await generateLessonClient({
-        type: "grammar",
-        level: profile.level,
-        grammarPoint: selectedPoint,
-        topic: selectedTopic,
-      });
-
-      if (data.error || !data.lesson || !("mcqQuestions" in data.lesson)) {
-        setErrorState({
-          message:
-            data.error ||
-            "No se pudo generar la lección de gramática. Pulsa Reintentar.",
-          retryAfterSec: data.retryAfterSec,
+      try {
+        const data = await generateLessonClient({
+          type: "grammar",
+          level: profile.level,
+          grammarPoint: selectedPoint,
+          topic: selectedTopic,
         });
-        return;
-      }
+        if (reqId !== requestIdRef.current) return;
 
-      setGrammarPoint(data.lesson.grammarPoint || selectedPoint);
-      setTopic(data.lesson.topic || selectedTopic);
-      setLesson(data.lesson);
-      setActiveLessonContext(
-        `Gramática (${data.lesson.level}): ${data.lesson.grammarPoint} aplicado a "${data.lesson.topic}".`
-      );
-    } catch {
-      setErrorState({
-        message: "Error de conexión al generar la lección de gramática.",
-      });
-    } finally {
-      setLoading(false);
+        if (data.error || !data.lesson || !("mcqQuestions" in data.lesson)) {
+          setErrorState({
+            message:
+              data.error ||
+              "No se pudo generar la lección de gramática. Pulsa Reintentar.",
+            retryAfterSec: data.retryAfterSec,
+          });
+          return;
+        }
+
+        setGrammarPoint(data.lesson.grammarPoint || selectedPoint);
+        setTopic(data.lesson.topic || selectedTopic);
+        setLesson(data.lesson);
+        setActiveLessonContext(
+          `Gramática (${data.lesson.level}): ${data.lesson.grammarPoint} aplicado a "${data.lesson.topic}".`
+        );
+      } catch {
+        if (reqId !== requestIdRef.current) return;
+        setErrorState({
+          message: "Error de conexión al generar la lección de gramática.",
+        });
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [profile.level, setActiveLessonContext]
+  );
+
+  useEffect(() => {
+    if (initLevelRef.current !== profile.level) {
+      initLevelRef.current = profile.level;
+      const cached = loadModuleSession<{
+        grammarPoint: string;
+        topic: string;
+        lesson: GrammarLesson;
+        mcqAnswers: Record<string, number>;
+        mcqXpSaved: boolean;
+        writtenAnswers: Record<string, string>;
+        writtenEval: OpenExamEvaluation | null;
+      }>(makeSessionKey("grammar", profile.level));
+
+      if (cached?.lesson) {
+        requestIdRef.current += 1;
+        setGrammarPoint(cached.grammarPoint || cached.lesson.grammarPoint);
+        setTopic(cached.topic || cached.lesson.topic);
+        setLesson(cached.lesson);
+        setMcqAnswers(cached.mcqAnswers || {});
+        setMcqXpSaved(Boolean(cached.mcqXpSaved));
+        setWrittenAnswers(cached.writtenAnswers || {});
+        setWrittenEval(cached.writtenEval || null);
+        setErrorState(null);
+        setLoading(false);
+        setActiveLessonContext(
+          `Gramática (${cached.lesson.level}): ${cached.lesson.grammarPoint} aplicado a "${cached.lesson.topic}".`
+        );
+      } else {
+        loadLesson(grammarPointRef.current, topicRef.current);
+      }
     }
-  };
+  }, [profile.level, loadLesson, setActiveLessonContext]);
+
+  useEffect(() => {
+    if (!lesson) return;
+    saveModuleSession(makeSessionKey("grammar", profile.level), {
+      grammarPoint,
+      topic,
+      lesson,
+      mcqAnswers,
+      mcqXpSaved,
+      writtenAnswers,
+      writtenEval,
+    });
+  }, [
+    profile.level,
+    grammarPoint,
+    topic,
+    lesson,
+    mcqAnswers,
+    mcqXpSaved,
+    writtenAnswers,
+    writtenEval,
+  ]);
 
   const handleSelectMcq = (questionId: string, optIdx: number) => {
     if (mcqAnswers[questionId] !== undefined || !lesson) return;

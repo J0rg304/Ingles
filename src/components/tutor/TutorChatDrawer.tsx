@@ -22,35 +22,78 @@ const QUICK_STARTERS = [
   "Dame 4 phrasal verbs útiles para mi nivel",
 ];
 
+function renderInlineMarkdown(text: string) {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return parts.map((part, j) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={j}
+          className="rounded bg-indigo-100/80 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-indigo-900 dark:bg-slate-700 dark:text-indigo-200"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong
+          key={j}
+          className="font-semibold text-slate-900 dark:text-white"
+        >
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em
+          key={j}
+          className="italic text-indigo-800 dark:text-indigo-300"
+        >
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <React.Fragment key={j}>{part}</React.Fragment>;
+  });
+}
+
 function renderFormattedText(text: string) {
   const lines = text.split("\n");
-  return lines.map((line, i) => {
-    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return lines.map((rawLine, i) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      return <div key={i} className="h-1.5" />;
+    }
+
+    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      return (
+        <p
+          key={i}
+          className={`${i > 0 ? "mt-2.5" : ""} text-sm font-bold text-slate-900 dark:text-white`}
+        >
+          {renderInlineMarkdown(headingMatch[1])}
+        </p>
+      );
+    }
+
+    const bulletMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
+    if (bulletMatch) {
+      return (
+        <div key={i} className={`${i > 0 ? "mt-1" : ""} flex items-start gap-2 pl-1`}>
+          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500 dark:bg-indigo-400" />
+          <div className="min-w-0 flex-1">
+            {renderInlineMarkdown(bulletMatch[1])}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <p key={i} className={i > 0 ? "mt-1.5" : ""}>
-        {parts.map((part, j) => {
-          if (part.startsWith("**") && part.endsWith("**")) {
-            return (
-              <strong
-                key={j}
-                className="font-semibold text-slate-900 dark:text-white"
-              >
-                {part.slice(2, -2)}
-              </strong>
-            );
-          }
-          if (part.startsWith("*") && part.endsWith("*")) {
-            return (
-              <em
-                key={j}
-                className="italic text-indigo-800 dark:text-indigo-300"
-              >
-                {part.slice(1, -1)}
-              </em>
-            );
-          }
-          return <React.Fragment key={j}>{part}</React.Fragment>;
-        })}
+        {renderInlineMarkdown(trimmed)}
       </p>
     );
   });
@@ -85,6 +128,15 @@ export function TutorChatDrawer() {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [tutorMessages, tutorOpen, sending]);
+
+  useEffect(() => {
+    if (!tutorOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTutorOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tutorOpen, setTutorOpen]);
 
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();

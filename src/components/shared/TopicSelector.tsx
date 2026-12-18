@@ -22,16 +22,23 @@ export function TopicSelector({
   onSelectTopic,
 }: TopicSelectorProps) {
   const [customInput, setCustomInput] = useState("");
+  const [emptyHint, setEmptyHint] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     const trimmed = customInput.trim();
-    if (!trimmed || loading) return;
+    if (!trimmed) {
+      setEmptyHint(true);
+      return;
+    }
+    setEmptyHint(false);
     onSelectTopic(trimmed);
   };
 
   const handleSurprise = () => {
     if (loading) return;
+    setEmptyHint(false);
     const randomTopic = pickSurpriseTopic(currentTopic);
     setCustomInput(randomTopic);
     onSelectTopic(randomTopic);
@@ -49,17 +56,24 @@ export function TopicSelector({
           <input
             type="text"
             value={customInput}
-            onChange={(e) => setCustomInput(e.target.value)}
+            onChange={(e) => {
+              setCustomInput(e.target.value);
+              if (emptyHint) setEmptyHint(false);
+            }}
             placeholder={placeholder}
             disabled={loading}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-3 text-xs font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 dark:focus:bg-slate-800 sm:text-sm"
+            className={`w-full rounded-xl border bg-slate-50 py-2.5 pl-10 pr-3 text-xs font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white dark:bg-slate-800/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 dark:focus:bg-slate-800 sm:text-sm ${
+              emptyHint
+                ? "border-amber-400 dark:border-amber-600"
+                : "border-slate-200 dark:border-slate-700"
+            }`}
           />
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="submit"
-            disabled={loading || !customInput.trim()}
+            disabled={loading}
             className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
           >
             {loading ? (
@@ -83,6 +97,12 @@ export function TopicSelector({
         </div>
       </form>
 
+      {emptyHint && (
+        <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+          Escribe un tema o elige una sugerencia para generar.
+        </p>
+      )}
+
       {/* Preset Chips */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -96,6 +116,7 @@ export function TopicSelector({
               key={preset}
               type="button"
               onClick={() => {
+                setEmptyHint(false);
                 setCustomInput(preset);
                 onSelectTopic(preset);
               }}

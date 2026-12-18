@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateStructuredJSON } from "@/lib/ai";
+import { normalizeOpenExamEvaluation } from "@/lib/json-utils";
 import { buildExamEvaluationPrompt } from "@/lib/prompts";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
-import { CEFRLevel, OpenExamEvaluation } from "@/types";
+import { CEFRLevel } from "@/types";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const aiResp = await generateStructuredJSON<OpenExamEvaluation>(
+    const aiResp = await generateStructuredJSON<unknown>(
       "You are FluentAI's expert bilingual English examiner. Output valid JSON only.",
       buildExamEvaluationPrompt({
         module: mod,
@@ -57,7 +58,8 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    if (!aiResp.data || !Array.isArray(aiResp.data.items) || aiResp.data.items.length === 0) {
+    const evaluation = normalizeOpenExamEvaluation(aiResp.data, items);
+    if (!evaluation) {
       const status = aiResp.retryAfterSec ? 429 : 503;
       return NextResponse.json(
         {
@@ -72,15 +74,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        evaluation: {
-          overallScore: Math.max(
-            0,
-            Math.min(10, Math.round((aiResp.data.overallScore ?? 7) * 10) / 10)
-          ),
-          summaryEs:
-            aiResp.data.summaryEs || "Evaluación completada con éxito.",
-          items: aiResp.data.items,
-        },
+        evaluation,
         provider: aiResp.provider,
       },
       { headers: NO_STORE_HEADERS }

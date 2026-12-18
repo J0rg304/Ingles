@@ -22,6 +22,11 @@ import { LessonSkeleton } from "@/components/shared/LessonSkeleton";
 import { TopicSelector } from "@/components/shared/TopicSelector";
 import { useApp } from "@/context/AppContext";
 import { evaluateExamClient, generateLessonClient } from "@/lib/client-api";
+import {
+  loadModuleSession,
+  makeSessionKey,
+  saveModuleSession,
+} from "@/lib/session-cache";
 import { playErrorTone, playLevelComplete, playSuccessChime } from "@/lib/sound";
 import { speakText, stopAllSpeech } from "@/lib/speech";
 import { CEFR_INFO } from "@/lib/storage";
@@ -130,9 +135,45 @@ export function ReadingModule() {
   useEffect(() => {
     if (initLevelRef.current !== profile.level) {
       initLevelRef.current = profile.level;
-      loadLesson(topicRef.current);
+      const cached = loadModuleSession<{
+        topic: string;
+        lesson: ReadingLesson;
+        answers: Record<string, number>;
+        mcqXpSaved: boolean;
+        openAnswers: Record<string, string>;
+        openEval: OpenExamEvaluation | null;
+      }>(makeSessionKey("reading", profile.level));
+
+      if (cached?.lesson) {
+        requestIdRef.current += 1;
+        setTopic(cached.topic || cached.lesson.topic);
+        setLesson(cached.lesson);
+        setAnswers(cached.answers || {});
+        setMcqXpSaved(Boolean(cached.mcqXpSaved));
+        setOpenAnswers(cached.openAnswers || {});
+        setOpenEval(cached.openEval || null);
+        setErrorState(null);
+        setLoading(false);
+        setActiveLessonContext(
+          `Reading (${cached.lesson.level}): "${cached.lesson.title}". Texto: ${cached.lesson.paragraphs[0]?.slice(0, 140)}...`
+        );
+      } else {
+        loadLesson(topicRef.current);
+      }
     }
-  }, [profile.level, loadLesson]);
+  }, [profile.level, loadLesson, setActiveLessonContext]);
+
+  useEffect(() => {
+    if (!lesson) return;
+    saveModuleSession(makeSessionKey("reading", profile.level), {
+      topic,
+      lesson,
+      answers,
+      mcqXpSaved,
+      openAnswers,
+      openEval,
+    });
+  }, [profile.level, topic, lesson, answers, mcqXpSaved, openAnswers, openEval]);
 
   const handleSelectAnswer = (questionId: string, optionIdx: number) => {
     if (answers[questionId] !== undefined || !lesson) return;
